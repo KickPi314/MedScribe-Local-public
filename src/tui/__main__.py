@@ -3,6 +3,7 @@
     python -m src.tui                      # pages from samples/
     python -m src.tui path/to/scans        # or any file(s)/directories
     python -m src.tui --theme dark
+    python -m src.tui --demo               # synthetic pages; no scans or Ollama needed
 
 Keys are listed in the footer of every screen. The UI replays the extraction
 cache and never refreshes it; see src/tui/__init__.py for the network posture.
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import tempfile
 from pathlib import Path
 
 from ..extract.config import DEFAULT_EXTRACT_CONFIG_PATH
@@ -54,11 +56,46 @@ def build_parser() -> argparse.ArgumentParser:
                    help="where the TUI writes its eval metrics JSON and the cache-only "
                    "eval config (keep it under data/out/: the metrics hold ground truth)")
     p.add_argument("--theme", choices=["light", "dark"], default="light")
+    p.add_argument("--demo", action="store_true",
+                   help="show the UI on a synthetic workspace (made-up pages, crops, "
+                   "cached replies and fixtures) built in a new temporary directory and "
+                   "removed on exit; needs no scans, templates or Ollama, and writes "
+                   "nothing in the repo. Segmentation and inference are off. Takes no "
+                   "inputs and ignores the path options above")
     return p
 
 
+def run_demo(theme: str) -> int:
+    """``--demo``: build the synthetic workspace in a fresh temp dir, run the
+    UI on it, and remove the directory when the UI exits."""
+    from .demo import build_demo
+
+    with tempfile.TemporaryDirectory(prefix="medscribe-demo-",
+                                     ignore_cleanup_errors=True) as tmp:
+        try:
+            ws = build_demo(Path(tmp)).ws
+        except ConfigError as exc:
+            print(f"config error: {exc}", file=sys.stderr)
+            return 2
+        try:
+            from .app import MedScribeTUI
+        except ImportError as exc:  # pragma: no cover - depends on the environment
+            print(f"cannot start the TUI ({exc}). Install the dependencies with:\n"
+                  f"  .venv/Scripts/python.exe -m pip install -r requirements.txt",
+                  file=sys.stderr)
+            return 2
+        MedScribeTUI(ws, theme=theme, demo=True).run()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.demo:
+        if args.inputs or args.set_extract:
+            parser.error("--demo builds its own synthetic workspace; it takes no "
+                         "inputs and no --set-extract")
+        return run_demo(args.theme)
     try:
         ws = Workspace(
             inputs=[Path(i) for i in args.inputs] or [DEFAULT_INPUT_DIR],

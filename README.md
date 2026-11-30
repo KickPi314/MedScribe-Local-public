@@ -255,6 +255,8 @@ There's also a keyboard-driven terminal UI over the same pipeline. It doesn't co
 .venv\Scripts\python.exe -m src.tui path\to\scans
 ```
 
+This repo doesn't ship any scans, fixtures, cache or letterhead templates, because the real ones contain patient data. To see the screens anyway, run `.venv\Scripts\python.exe -m src.tui --demo`. It builds six made-up pages, with synthetic crops, cached replies and two ground-truth fixtures, in a fresh temporary folder, opens the UI on them, and deletes the folder when you quit. You don't need scans or Ollama for it. Every name, ID and value in it is a placeholder like "Synthetic Patient One" or "SYNTH-A", and the header says `DEMO · synthetic data`. Segmentation (`2`) and inference (`X`) are switched off in demo mode, and the run screen says why if you press them.
+
 It's built on Textual, which `requirements.txt` installs. `--theme dark` switches to a dark theme, and `--help` lists the rest of the options. It isn't the Phase 6 review UI: it doesn't show the image crops, and you can't correct anything in it.
 
 ### What's on each screen?

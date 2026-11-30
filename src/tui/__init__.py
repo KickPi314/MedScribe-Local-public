@@ -53,10 +53,16 @@ machine (phase 5), the real review UI with image crops (phase 6), export and
 the audit log (phase 7), packaging (phase 8). No passes' disagreement is
 resolved and no value is picked or corrected; both readings are shown.
 
+DEMO MODE (``python -m src.tui --demo``, built by ``demo.py``) runs the same
+screens over a synthetic workspace in a fresh temporary directory, removed on
+exit: made-up scans, Phase 2 manifests and crops, cached replies and fixtures,
+from the same generators the tests use. The header says so; segmentation (no
+letterhead templates are shipped) and the inference action are refused.
+
 PHI: the screens show patient data at runtime (that is their purpose), but
 this package writes nothing patient-derived outside ``data/out/`` (the
 derived eval config and the eval metrics JSON go to ``data/out/tui/``) and
 keeps no log file.
 """
 
-__all__ = ["app", "views", "workspace"]
+__all__ = ["app", "demo", "views", "workspace"]

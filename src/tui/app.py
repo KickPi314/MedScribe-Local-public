@@ -34,6 +34,9 @@ from textual.theme import Theme
 from textual.widgets import DataTable, Footer, Log, Static, TabbedContent, TabPane
 
 from . import views as V
+from .demo import INFER_UNAVAILABLE as DEMO_INFER_UNAVAILABLE
+from .demo import SEGMENT_UNAVAILABLE as DEMO_SEGMENT_UNAVAILABLE
+from .demo import relabel_eval_output
 from .workspace import (
     EVAL_KINDS,
     EvalRun,
@@ -184,8 +187,10 @@ class TopBar(Static):
 
     def refresh_bar(self) -> None:
         app: MedScribeTUI = self.app  # type: ignore[assignment]
-        spans: V.Line = [("MedScribe Local", V.PLAIN), (f"  ·  {self.where}", V.PLAIN),
-                         (f"  ·  model {app.ws.model}", V.ROLE_DIM)]
+        spans: V.Line = [("MedScribe Local", V.PLAIN)]
+        if app.demo:
+            spans.append(("  ·  DEMO · synthetic data", V.ROLE_STRONG))
+        spans += [(f"  ·  {self.where}", V.PLAIN), (f"  ·  model {app.ws.model}", V.ROLE_DIM)]
         if app.inferring:
             spans.append(("  ·  INFERENCE: sending to Ollama", V.ROLE_DIFF))
         else:
@@ -281,6 +286,12 @@ class PagesScreen(Screen):
             ("withheld", V.ROLE_WITHHELD), (" values the parser withheld (A+B)", V.ROLE_DIM),
         ]
         lines = [line1, line2]
+        if app.demo:
+            lines.insert(0, [
+                ("DEMO ", V.ROLE_STRONG),
+                ("synthetic pages, crops, cached replies and fixtures generated in a "
+                 "temporary directory (removed on exit); no real slip, patient or "
+                 "reading. Segmentation and inference are off in demo mode.", V.ROLE_DIM)])
         if ws.fixtures_disagree():
             lines.append([("! ", V.ROLE_DIFF),
                           (f"[fixtures].dir in {rel(ws.eval_config_path)} is "
@@ -647,6 +658,11 @@ class RunScreen(Screen):
              ("sends ONLY the passes missing from the cache, after showing the Ollama "
               "version and asking you to confirm; never re-sends a cached pass", V.ROLE_DIM)],
         ]
+        if app.demo:
+            head.append([("DEMO       ", V.ROLE_STRONG),
+                         ("1 and 3 run for real on the synthetic page; 2 (segment) and X "
+                          "(infer) are off: no letterhead templates are shipped and the "
+                          "demo never contacts Ollama", V.ROLE_DIM)])
         self.query_one("#run-head", Static).update(lines_text(app, head))
         table = self.query_one("#stages", DataTable)
         for i, (label, right) in enumerate([("stage", False), ("status", False),
@@ -711,6 +727,16 @@ class RunScreen(Screen):
         if not self._can_start():
             return
         stages = list(STAGES) if which == "all" else [which]
+        if app.demo and "segment" in stages:
+            # No letterhead templates in demo mode: the segment stage would
+            # fail, and its synthetic outputs are what the other screens show.
+            self._log(DEMO_SEGMENT_UNAVAILABLE)
+            stages = [st for st in stages if st != "segment"]
+            if not stages:
+                app.notify("segmentation is not available in demo mode (see the log)",
+                           severity="warning")
+                return
+            self._log(f"running the rest: {', '.join(stages)}")
         if "segment" in stages:
             s = read_segment_status(app.ws, self.page_id)
             if s.present:
@@ -802,6 +828,12 @@ class RunScreen(Screen):
 
     # -- explicit inference ----------------------------------------------
     def action_infer(self) -> None:
+        if self.app.demo:
+            # Before anything else, including the cache check: demo mode never
+            # builds a client, let alone contacts Ollama.
+            self._log(DEMO_INFER_UNAVAILABLE)
+            self.app.notify("inference is not available in demo mode", severity="warning")
+            return
         if not self._can_start():
             return
         self.app.busy = "inference check"
@@ -1037,6 +1069,8 @@ class EvalScreen(Screen):
         app = self.app
         for kind in EVAL_KINDS:
             run = run_eval(app.ws, kind)
+            if app.demo:
+                run.output = relabel_eval_output(run.output)
             if not post(app, self._show_run, run):
                 return
         post(app, self._eval_done)
@@ -1162,7 +1196,7 @@ class MedScribeTUI(App[None]):
     ENABLE_COMMAND_PALETTE = False
     BINDINGS = [Binding("ctrl+q", "quit", "quit", show=False)]
 
-    def __init__(self, ws: Workspace, theme: str = "light") -> None:
+    def __init__(self, ws: Workspace, theme: str = "light", demo: bool = False) -> None:
         super().__init__()
         # Textual's only socket code is its devtools client, created above when
         # TEXTUAL=devtools is set and the separate textual-dev package is
@@ -1170,6 +1204,9 @@ class MedScribeTUI(App[None]):
         self.devtools = None
         self._devtools_redirector = None
         self.ws = ws
+        #: ``python -m src.tui --demo``: synthetic workspace, marked as such on
+        #: every screen; segmentation and the inference action are refused.
+        self.demo = bool(demo)
         self._theme_name = THEMES.get(theme, LIGHT).name
         for t in THEMES.values():
             self.register_theme(t)
