@@ -21,12 +21,28 @@ modules, so it can be tested without a terminal. The rules this module keeps:
   eval config (:func:`write_cache_only_eval_config`) whose only change is
   ``run_extraction_if_missing = false`` in ``[vitals]`` and ``[extract]``:
   that makes the CLI skip its Ollama preflight and turns a cache miss into a
-  loud ``ExtractError`` instead of a re-inference.
+  loud ``ExtractError`` instead of a re-inference. It also passes
+  :data:`EVAL_READ_ONLY_OVERRIDES`, so scoring writes nothing but the
+  metrics JSON (the CLI otherwise rewrites data/out/extract*/ as it goes).
+  The eval scores fixture pages only; a listed page with no fixture is simply
+  not in its tables (the eval screen says how many).
 * **Stage runs are the CLIs' calls, for one page.** :func:`run_preprocess_stage`
   is ``python -m src.preprocess run <file> --dump-intermediates`` and
   :func:`run_segment_stage` is ``python -m src.segment run <file>
   --dump-crops``, both restricted to one page_id and writing to the same
   places.
+* **Bad geometry is refused before anything is read.** Before a region is
+  replayed (or inferred), :func:`geometry_refusal` asks the extraction
+  pipeline's own manifest gate -- the check ``[inputs].require_manifest_geometry_ok``
+  switches on -- whether it would read that region of that page. A refusal is
+  shown as the pipeline worded it and nothing is extracted. Asking first
+  matters: ``extract_region`` checks that the crop FILE exists before it
+  checks the geometry, and Phase 2 writes no crops for a page it could not
+  anchor, so without this the screen would say "no crop" and hide the reason.
+* **Frame kinds are an open set.** Phase 2's ``frame.source`` ("two_anchor",
+  "single_anchor:logo", "rejected", "unanchored", ...) is carried verbatim
+  and only ever displayed; every decision uses ``frame.ok`` and the
+  pipeline's gate, so a kind added later is shown as itself, not mislabelled.
 
 PHI: :attr:`PageRef.source` is the scan's path, and scan filenames contain
 patient names. It is held for display and for re-opening the scan; this module
@@ -76,6 +92,10 @@ from ..extract.pipeline import (
     line_indices_for,
     line_split_trusted,
 )
+# The pipeline's manifest geometry gate (the one [inputs].require_manifest_geometry_ok
+# switches on). Private to src/extract, imported on purpose: the TUI must show
+# the pipeline's own verdict, not a re-derivation of it. See geometry_refusal().
+from ..extract.pipeline import _check_manifest_geometry
 from ..preprocess import ingest as _ingest
 from ..preprocess.config import (
     DEFAULT_CONFIG_PATH,
@@ -331,13 +351,22 @@ def read_dump_status(ws: Workspace, page_id: str) -> DumpStatus:
 
 @dataclass
 class SegmentStatus:
-    """Phase 2 output for one page (data/segments/<page_id>/manifest.json)."""
+    """Phase 2 output for one page (data/segments/<page_id>/manifest.json).
+
+    ``frame_source`` is Phase 2's frame kind, verbatim. Kinds are an open set
+    (see the module docstring): nothing here branches on one; ``anchored`` is
+    the manifest's own ``frame.ok``.
+    """
 
     present: bool
     seg_dir: Path
     anchored: bool = False
+    #: The manifest has a ``frame`` object at all (Phase 2 writes ``null`` when
+    #: it refused to segment the page before anchoring).
+    frame_present: bool = False
     frame_source: str = ""
     frame_reason: str = ""
+    scale: float | None = None
     regions_ok: int = 0
     regions_total: int = 0
     split_ok: bool = False
@@ -345,6 +374,16 @@ class SegmentStatus:
     split_reason: str = ""
     warnings: list[str] = field(default_factory=list)
     error: str = ""
+
+    @property
+    def degraded(self) -> bool:
+        """An anchored frame that Phase 2 still gave a reason for (e.g. a
+        single-anchor frame). Judged on the reason, not on the kind's name."""
+        return self.anchored and bool(self.frame_reason)
+
+    @property
+    def frame_kind(self) -> str:
+        return self.frame_source or ("no frame" if not self.frame_present else "unnamed frame")
 
 
 def read_segment_status(ws: Workspace, page_id: str) -> SegmentStatus:
@@ -354,18 +393,26 @@ def read_segment_status(ws: Workspace, page_id: str) -> SegmentStatus:
         return SegmentStatus(False, d)
     try:
         data = json.loads(m.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+        if not isinstance(data, dict):
+            raise ValueError("not a JSON object")
+    except (OSError, ValueError) as exc:  # JSONDecodeError is a ValueError
         return SegmentStatus(False, d, error=f"unreadable manifest: {exc}")
-    frame = data.get("frame") or {}
-    regions = [r for r in data.get("regions") or [] if r.get("enabled", True)]
+    frame = data.get("frame")
+    frame_present = isinstance(frame, dict)
+    frame = frame if frame_present else {}
+    regions = [r for r in data.get("regions") or []
+               if isinstance(r, dict) and r.get("enabled", True)]
     lines = data.get("prescription_lines") or {}
     info = lines.get("info") or {}
+    scale = frame.get("scale")
     return SegmentStatus(
         present=True,
         seg_dir=d,
         anchored=bool(frame.get("ok")),
+        frame_present=frame_present,
         frame_source=str(frame.get("source") or ""),
         frame_reason=str(frame.get("reason") or ""),
+        scale=float(scale) if isinstance(scale, (int, float)) else None,
         regions_ok=sum(1 for r in regions if r.get("geometry_ok")),
         regions_total=len(regions),
         split_ok=bool(info.get("split_ok")),
@@ -416,17 +463,26 @@ class ReplayOnlyClient:
 
 
 #: Short labels for the setup errors extract_region raises. Matched on its own
-#: message text; anything unrecognised is shown as "error" with the full text.
+#: message text; anything unrecognised is shown as "error" with the full text,
+#: which is always on screen next to the label.
 _ERROR_LABELS = (
     ("no cached extraction", "not cached"),
     ("replay mode", "not cached"),
-    ("no phase 2 manifest", "no manifest"),
+    ("no phase 2 manifest", "not segmented"),
+    ("manifest.json: invalid json", "bad manifest"),
     ("crop for page", "no crop"),
-    ("was not anchored", "unanchored"),
+    ("was not anchored", "not anchored"),
     ("geometry as unsound", "bad geometry"),
     ("line split as", "untrusted split"),
     ("is disabled in config", "region disabled"),
+    ("has no region named", "region missing"),
 )
+
+#: Labels that mean the pipeline's geometry gate REFUSED to read the crop --
+#: spec section 1.3, enforced by [inputs].require_manifest_geometry_ok.
+REFUSAL_LABELS = frozenset({"not anchored", "bad geometry", "untrusted split"})
+#: Labels whose cause is the whole page, not the region (said once per page).
+PAGE_LEVEL_LABELS = frozenset({"not anchored", "not segmented", "bad manifest"})
 
 
 def classify_error(message: str) -> str:
@@ -435,6 +491,33 @@ def classify_error(message: str) -> str:
         if needle in low:
             return label
     return "error" if message else ""
+
+
+def requires_sound_geometry(cfg: Config) -> bool:
+    """``[inputs].require_manifest_geometry_ok`` -- true unless the operator
+    deliberately switched the pipeline's geometry gate off."""
+    return bool(cfg.get("inputs", "require_manifest_geometry_ok"))
+
+
+def geometry_refusal(page_id: str, cfg: Config, segment_region: str) -> str:
+    """``""`` if the extraction pipeline's geometry gate would read this region
+    of this page, else the pipeline's own message saying why not.
+
+    This is ``src.extract.pipeline._check_manifest_geometry`` -- the gate
+    ``extract_region`` applies, and the one ``[inputs].require_manifest_geometry_ok``
+    switches on (when that is false the gate passes everything, exactly as it
+    does for extraction). It only reads the Phase 2 manifest. The TUI asks it
+    BEFORE touching a crop because ``extract_region`` looks for the crop file
+    first, and a page Phase 2 could not anchor has no crop files: asking in
+    that order would report "no crop" and hide the refusal.
+    """
+    try:
+        _check_manifest_geometry(page_id, cfg, segment_region)
+    except ExtractError as exc:
+        return str(exc)
+    except Exception as exc:  # e.g. a manifest another process is rewriting
+        return f"{type(exc).__name__}: {exc}"
+    return ""
 
 
 @dataclass
@@ -470,6 +553,10 @@ class CropView:
     comparison: dict[str, TwoPassField] | None = None
     two_pass: TwoPassResult | None = None
     ollama_error: str = ""
+
+    @property
+    def crop_exists(self) -> bool:
+        return self.crop_path is not None and self.crop_path.is_file()
 
     def passes(self) -> tuple[tuple[str, PassView], tuple[str, PassView]]:
         return (("A", self.a), ("B", self.b))
@@ -522,8 +609,19 @@ class RegionView:
     crops: list[CropView] = field(default_factory=list)
     #: Phase 2 refused to split the prescription block; its reason, verbatim.
     excluded: str = ""
-    #: A setup problem for the whole region (e.g. no Phase 2 manifest).
+    #: Why nothing in this region was read: the pipeline's geometry gate
+    #: refused it (see :func:`geometry_refusal`) or a setup problem such as
+    #: no Phase 2 manifest. The pipeline's own message, verbatim.
     error: str = ""
+
+    @property
+    def error_label(self) -> str:
+        return classify_error(self.error)
+
+    @property
+    def refused(self) -> bool:
+        """The pipeline's geometry gate refused this region (spec section 1.3)."""
+        return self.error_label in REFUSAL_LABELS
 
 
 @dataclass
@@ -534,10 +632,27 @@ class PageReplay:
     duration_s: float = 0.0
     #: Why an inference run stopped sending requests early, if it did.
     aborted: str = ""
+    #: The Phase 2 manifest as it stood when this replay ran.
+    segment: SegmentStatus | None = None
 
     @property
     def crops(self) -> list[CropView]:
         return [c for r in self.regions for c in r.crops]
+
+    @property
+    def refused_regions(self) -> list[RegionView]:
+        return [r for r in self.regions if r.refused]
+
+    @property
+    def fully_refused(self) -> bool:
+        """Every region was refused by the geometry gate: nothing on this page
+        is extractable until Phase 2 produces sound geometry for it."""
+        return bool(self.regions) and all(r.refused for r in self.regions)
+
+    @property
+    def region_problems(self) -> list[str]:
+        """Distinct labels of the region-level problems, in region order."""
+        return list(dict.fromkeys(r.error_label for r in self.regions if r.error))
 
     @property
     def n_passes(self) -> int:
@@ -656,17 +771,27 @@ def replay_page(
     never refreshes: a cached pass is served from the cache and only a miss is
     sent. The first :class:`OllamaError` stops all further requests (the rest of
     the page is still replayed from the cache), as does ``cancel()``.
+
+    A region the pipeline's geometry gate refuses (:func:`geometry_refusal`)
+    is not read at all -- not from the cache, and never sent -- and carries
+    the refusal as its ``error``. That holds even when an earlier,
+    since-superseded segmentation left crops and cached readings behind.
     """
     cfg = ws.extract_cfg
     if infer and client is None:
         raise ValueError("inference needs the caller's explicit client")
     t0 = time.perf_counter()
-    replay = PageReplay(page_id=page_id, inferred=infer)
+    replay = PageReplay(page_id=page_id, inferred=infer,
+                        segment=read_segment_status(ws, page_id))
 
     plan: list[tuple[RegionView, int | None]] = []
     for region in EXTRACT_REGIONS:
         rv = _region_view(cfg, region)
         replay.regions.append(rv)
+        refusal = geometry_refusal(page_id, cfg, rv.segment_region)
+        if refusal:
+            rv.error = refusal
+            continue
         if not rv.per_line:
             plan.append((rv, None))
             continue
@@ -876,25 +1001,41 @@ def run_segment_stage(ws: Workspace, page: PageRef) -> StageReport:
         rep.duration_s = time.perf_counter() - t0
         return rep
 
-    def _a(m) -> str:
-        if m is None or m.score is None:
-            return "n/a"
-        return f"{m.score:.3f}/{m.peak_ratio:.1f}{'' if m.found else '!'}"
+    # Formatted defensively: anchoring is being reworked, and a new frame kind
+    # may leave a number unset. A summary must never be what fails the stage.
+    def _f(x: Any, spec: str) -> str:
+        return format(x, spec) if isinstance(x, (int, float)) else "n/a"
 
-    lg, rg = res.anchors.get("logo"), res.anchors.get("registration_block")
+    def _a(m) -> str:
+        if m is None or getattr(m, "score", None) is None:
+            return "n/a"
+        return (f"{_f(m.score, '.3f')}/{_f(getattr(m, 'peak_ratio', None), '.1f')}"
+                f"{'' if getattr(m, 'found', False) else '!'}")
+
+    anchors = res.anchors or {}
+    lg, rg = anchors.get("logo"), anchors.get("registration_block")
+    # The frame kind verbatim: kinds are an open set (module docstring).
+    kind = (getattr(res.frame, "source", "") or "unnamed") if res.frame is not None else "none"
     if res.anchored:
         ok = sum(1 for r in res.regions if r.geometry_ok)
         nlines = len(res.lines) if res.line_info.get("split_ok") else 0
         rep.summary = (
-            f"logo={_a(lg)} reg={_a(rg)} frame={res.frame.source} "
-            f"scale={res.frame.scale:.3f} regions={ok}/{len(res.regions)} "
+            f"logo={_a(lg)} reg={_a(rg)} frame={kind} "
+            f"scale={_f(getattr(res.frame, 'scale', None), '.3f')} "
+            f"regions={ok}/{len(res.regions)} "
             f"lines={nlines if nlines else 'UNSPLIT'} -> {rel(seg_dir)}/"
         )
         rep.status = "ok"
     else:
-        rep.summary = (f"logo={_a(lg)} reg={_a(rg)} frame=UNANCHORED: no region "
-                       f"crops written -> {rel(seg_dir)}/")
+        rep.summary = (f"logo={_a(lg)} reg={_a(rg)} frame={kind}: NOT ANCHORED, no "
+                       f"region crops written -> {rel(seg_dir)}/")
         rep.status = "warn"
+        reason = getattr(res.frame, "reason", None) if res.frame is not None else None
+        if reason:
+            rep.lines.append(f"frame {kind}: {reason}")
+        if requires_sound_geometry(ws.extract_cfg):
+            rep.lines.append("extraction refuses every region of this page "
+                             "([inputs].require_manifest_geometry_ok = true, spec section 1.3)")
     rep.lines.extend(f"! {w}" for w in res.warnings)
     d = diff_crops(before, after)
     if before:
@@ -917,23 +1058,61 @@ def run_segment_stage(ws: Workspace, page: PageRef) -> StageReport:
 def summarise_replay(replay: PageReplay) -> StageReport:
     rep = StageReport("extract")
     rep.duration_s = replay.duration_s
-    rep.summary = (
-        f"{replay.n_passes_present}/{replay.n_passes} passes "
-        f"{'present' if replay.inferred else 'from cache'} over {len(replay.crops)} "
-        f"crop(s): {replay.n_agree_read} agree, {replay.n_diff} differ, "
-        f"{replay.n_withheld} withheld"
-    )
+    if replay.fully_refused:
+        rep.summary = (f"nothing extracted: the pipeline refused every region "
+                       f"({', '.join(replay.region_problems)})")
+    elif not replay.crops and replay.region_problems:
+        rep.summary = f"nothing extracted: {', '.join(replay.region_problems)}"
+    elif replay.n_passes_present == 0 and not replay.inferred:
+        rep.summary = (f"0/{replay.n_passes} passes in the cache over "
+                       f"{len(replay.crops)} crop(s): nothing extracted yet")
+        if replay.refused_regions:
+            rep.summary += (f"; refused: "
+                            f"{', '.join(r.region for r in replay.refused_regions)}")
+    else:
+        rep.summary = (
+            f"{replay.n_passes_present}/{replay.n_passes} passes "
+            f"{'present' if replay.inferred else 'from cache'} over {len(replay.crops)} "
+            f"crop(s): {replay.n_agree_read} agree, {replay.n_diff} differ, "
+            f"{replay.n_withheld} withheld"
+        )
+        if replay.refused_regions:
+            rep.summary += (f"; refused: "
+                            f"{', '.join(r.region for r in replay.refused_regions)}")
+    # A page-level cause (no frame, no manifest) is the same for every region:
+    # say it once, then name the regions it applies to.
+    said: dict[str, list[str]] = {}
     for rv in replay.regions:
-        if rv.error:
+        if rv.error and rv.error_label in PAGE_LEVEL_LABELS:
+            if rv.error_label not in said:
+                said[rv.error_label] = []
+                rep.lines.append(f"! {rv.region}: {rv.error}")
+            else:
+                said[rv.error_label].append(rv.region)
+        elif rv.error:
             rep.lines.append(f"! {rv.region}: {rv.error}")
+    for label, others in said.items():
+        if others:
+            rep.lines.append(f"! the same ({label}) for: {', '.join(others)}")
+    # A cache miss reads the same for every pass (the pipeline's "no cached
+    # extraction ..." text); list the passes once instead of repeating it.
+    not_cached: list[str] = []
+    for rv in replay.regions:
         if rv.excluded:
             rep.lines.append(f"! {rv.region}: excluded, Phase 2 did not trust the "
                              f"line split ({rv.excluded})")
         for crop in rv.crops:
             for tag, pv in crop.passes():
-                if not pv.ok:
+                if pv.ok:
+                    continue
+                if classify_error(pv.error) == "not cached":
+                    not_cached.append(f"{crop_label(crop)} {tag}")
+                else:
                     rep.lines.append(f"! {crop_label(crop)} pass {tag} "
                                      f"({pv.prompt_version}): {pv.error}")
+    if not_cached:
+        rep.lines.append(f"! not in the cache ({len(not_cached)} pass(es)): "
+                         f"{', '.join(not_cached)}")
     if replay.aborted:
         rep.lines.append(f"! {replay.aborted}")
     complete = replay.n_passes > 0 and replay.n_passes_present == replay.n_passes
@@ -1065,10 +1244,21 @@ class EvalRun:
 _EVAL_LOCK = threading.Lock()
 
 
+#: Appended after the operator's own --set-extract values. The eval CLI's
+#: extraction calls default to writing the per-page result and agreement JSONs
+#: (data/out/extract/, data/out/extract_agreement/) as a side effect; viewing
+#: scores in the TUI should not rewrite those, so the TUI's eval writes only
+#: its own metrics JSON. Neither switch changes a reading or a score.
+EVAL_READ_ONLY_OVERRIDES = (
+    "output.write_per_page_json=false",
+    "output.write_agreement_json=false",
+)
+
+
 def eval_argv(ws: Workspace, kind: str, eval_config: Path, json_out: Path) -> list[str]:
     argv = ["--eval-config", str(eval_config), kind,
             "--extract-config", str(ws.extract_config_path)]
-    for o in ws.extract_overrides:
+    for o in [*ws.extract_overrides, *EVAL_READ_ONLY_OVERRIDES]:
         argv += ["--set-extract", o]
     return argv + ["--json-out", str(json_out)]
 
@@ -1133,11 +1323,14 @@ __all__ = [
     "DEFAULT_OUT_DIR",
     "DumpStatus",
     "EVAL_KINDS",
+    "EVAL_READ_ONLY_OVERRIDES",
     "EvalRun",
     "InferencePlan",
+    "PAGE_LEVEL_LABELS",
     "PageRef",
     "PageReplay",
     "PassView",
+    "REFUSAL_LABELS",
     "RegionView",
     "ReplayOnlyClient",
     "SegmentStatus",
@@ -1149,6 +1342,7 @@ __all__ = [
     "crop_label",
     "discover_pages",
     "dump_toml",
+    "geometry_refusal",
     "iter_fields",
     "ollama_version",
     "plan_inference",
@@ -1157,6 +1351,7 @@ __all__ = [
     "read_segment_status",
     "rel",
     "replay_page",
+    "requires_sound_geometry",
     "run_eval",
     "run_preprocess_stage",
     "run_segment_stage",

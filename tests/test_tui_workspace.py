@@ -11,6 +11,7 @@ from conftest import GROUND_TRUTH, N_LINES, build_synth, needs_templates, outbou
 from src.extract.config import prompt_spec
 from src.extract.parse import ABSENT, MISSING_KEY, NO_JSON, OK, OUT_OF_RANGE, UNPARSEABLE
 from src.preprocess.ingest import iter_pages
+from src.tui import views as V
 from src.tui import workspace as W
 
 
@@ -134,11 +135,13 @@ def test_a_missing_pass_is_reported_per_pass(synth):
 
 def test_an_unsegmented_page_reports_setup_errors(synth):
     r = W.replay_page(synth.ws, synth.bare)
-    presc = next(rv for rv in r.regions if rv.per_line)
-    assert W.classify_error(presc.error) == "no manifest"
-    assert {c.state for c in r.crops} == {"no crop"}
+    # every region says the page was never segmented -- not "no crop", which
+    # would hide the cause -- and no crop is even attempted
+    assert [W.classify_error(rv.error) for rv in r.regions] == ["not segmented"] * 7
+    assert r.crops == [] and not r.fully_refused
+    assert r.segment is not None and not r.segment.present
     plan = W.plan_inference(r)
-    assert plan.missing == [] and plan.blocked
+    assert plan.missing == [] and {why for _, why in plan.blocked} == {"not segmented"}
 
 
 def test_replay_is_read_only_on_disk(synth):
@@ -252,9 +255,12 @@ def test_stage_runs_on_a_synthetic_scan(synth):
     assert W.read_dump_status(ws, synth.bare).present
     seg = W.run_segment_stage(ws, page)
     # a synthetic page has no letterhead: Phase 2 refuses to anchor it, and the
-    # stage reports that rather than failing
-    assert seg.status == "warn" and "UNANCHORED" in seg.summary
+    # stage reports that -- with the frame kind verbatim -- rather than failing
+    assert seg.status == "warn"
+    assert "frame=unanchored" in seg.summary and "NOT ANCHORED" in seg.summary
     assert any("not anchored" in line for line in seg.lines)
+    assert any(line.startswith("frame unanchored: no letterhead anchor") for line in seg.lines)
+    assert any("require_manifest_geometry_ok" in line for line in seg.lines)
     status = W.read_segment_status(ws, synth.bare)
     assert status.present and not status.anchored
 
@@ -279,6 +285,49 @@ def test_summarise_replay(synth):
 # ---------------------------------------------------------------------------
 # views: what each cell says
 # ---------------------------------------------------------------------------
+
+
+def test_field_cells_show_withheld_values_empty_with_the_reason(synth):
+    r = W.replay_page(synth.ws, synth.good)
+    rows = dict(V.field_rows(_crop(r, "vitals"), synth.cfg))
+    field, a_val, a_status, b_val, b_status, agree = rows["temp_f"]
+    assert (a_val.text, a_val.right) == ("99.1", True)
+    assert b_val.text == "" and b_status.text == "OUT-OF-RANGE"
+    assert b_status.role == V.ROLE_WITHHELD and agree.role == V.ROLE_DIFF
+    assert rows["wt_kg"][5] == V.Cell("agree", V.ROLE_OK)
+    assert rows["abd_cm"][5].text == "both null" and rows["abd_cm"][4].text == "MISSING-KEY"
+    assert rows["mac_cm"][1].text == "." and rows["mac_cm"][2].text == "absent"
+    detail = "\n".join("".join(s for s, _ in line)
+                       for line in V.field_detail(_crop(r, "vitals"), "temp_f", synth.cfg, False))
+    assert "outside the plausible range" in detail and "991" in detail
+
+
+def test_list_values_are_joined_not_split(synth):
+    r = W.replay_page(synth.ws, synth.good)
+    rows = dict(V.field_rows(_crop(r, "investigations"), synth.cfg))
+    assert rows["investigations"][1].text == "TEST-1 | TEST-2"
+    rows = dict(V.field_rows(_crop(r, "complaints"), synth.cfg))
+    assert rows["complaints"][1].text == "symptom alpha [2 days]"
+
+
+def test_raw_replies_are_shown_only_on_request(synth):
+    r = W.replay_page(synth.ws, synth.good)
+    flat = lambda lines: "\n".join("".join(s for s, _ in ln) for ln in lines)  # noqa: E731
+    crop = _crop(r, "diagnosis")
+    assert "the slip is not legible" not in flat(V.field_detail(crop, "diagnosis", synth.cfg, False))
+    assert "the slip is not legible" in flat(V.field_detail(crop, "diagnosis", synth.cfg, True))
+
+
+def test_eval_tables_come_from_the_metrics_json(synth):
+    m = W.run_eval(synth.ws, "vitals").metrics
+    cols, rows = V.vitals_overall_table(m)
+    assert rows[0][1] == V.Cell("0.833", V.PLAIN, True) and rows[0][2].text == "5/6"
+    cols, rows = V.vitals_outcome_grid(m)
+    hr = [c[0] for c in cols].index("hr")
+    assert rows[0][hr] == V.Cell("WRONG", V.ROLE_DIFF)
+    assert all(c.right for c in V.vitals_field_table(m)[1][0][1:])
+    ab = V.extract_ab_table(W.run_eval(synth.ws, "extract").metrics)[1]
+    assert [r[0].text for r in ab] == list(W.EXTRACT_REGIONS)
 
 
 def test_synthetic_ground_truth_is_synthetic():

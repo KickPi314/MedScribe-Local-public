@@ -44,6 +44,11 @@ class PipelineResult:
     stages: list[StageOutput] = field(default_factory=list)
     ctx: dict[str, Any] = field(default_factory=dict)
     total_duration_s: float = 0.0
+    # The preprocess config this result was produced with. Kept so a later
+    # stage can re-run Phase 1 on the same page with ONE input changed (Phase 2's
+    # rotation recovery re-runs it with a supplied deskew angle) without every
+    # caller having to thread the config through separately.
+    config: Config | None = None
 
     def stage(self, name: str) -> StageOutput | None:
         for s in self.stages:
@@ -111,11 +116,18 @@ def run_pipeline(
     cfg: Config,
     dump_dir: Path | None = None,
     keep_stage_images: bool = True,
+    skew_override_deg: float | None = None,
+    skew_override_reason: str | None = None,
 ) -> PipelineResult:
     """Run the configured pipeline over one page.
 
     ``dump_dir`` -- if given, every stage output is written there as PNG plus a
     ``manifest.json`` describing the run. Pass ``None`` to skip disk writes.
+
+    ``skew_override_deg`` -- deskew by this angle instead of estimating one
+    (``[deskew]``'s page-level gates still apply). Only Phase 2's rotation
+    recovery passes it; ``None`` (the default) is the ordinary, estimated run and
+    is byte-for-byte the behaviour this function had before the option existed.
     """
     src = page.image
     ctx: dict[str, Any] = {
@@ -123,6 +135,9 @@ def run_pipeline(
         "source_gray": to_gray(src),
         "source_shape": src.shape[:2],
     }
+    if skew_override_deg is not None:
+        ctx["skew_override_deg"] = float(skew_override_deg)
+        ctx["skew_override_reason"] = skew_override_reason
 
     result = PipelineResult(
         page_id=page.page_id,
@@ -130,6 +145,7 @@ def run_pipeline(
         effective_dpi=page.effective_dpi,
         source_shape=(src.shape[0], src.shape[1]),
         final=src,
+        config=cfg,
     )
 
     dump_max = int(cfg.get("dump", "max_long_edge"))

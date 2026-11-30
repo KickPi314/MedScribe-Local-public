@@ -48,6 +48,7 @@ _REQUIRED_SECTIONS = (
     "anchors",
     "frame",
     "frame_check",
+    "rotation_recovery",
     "source",
     "regions",
     "lines",
@@ -88,6 +89,25 @@ def load_segment_config(path: str | Path | None = None) -> Config:
                 raise ConfigError(
                     f"[frame_check.{name}] is missing key {key!r} in {p}"
                 )
+    # The verification gate must name landmarks that exist, and cannot demand a
+    # check that is switched off -- either would refuse every page for a reason
+    # that is about the config file, not the scan.
+    landmarks = check_specs(cfg)
+    required = cfg.get("frame_check", "required_landmarks")
+    unknown = [str(n) for n in required if str(n) not in landmarks]
+    if unknown:
+        raise ConfigError(
+            f"[frame_check].required_landmarks names {unknown}, which are not "
+            f"[frame_check.<name>] tables in {p} (have {list(landmarks)})"
+        )
+    if bool(cfg.get("frame_check", "refuse_unverified")) and not bool(
+        cfg.get("frame_check", "enabled")
+    ):
+        raise ConfigError(
+            f"[frame_check].refuse_unverified is true but [frame_check].enabled is "
+            f"false in {p}: no frame could ever be verified, so every page would "
+            f"be refused"
+        )
     regions = cfg.section("regions")
     missing = [r for r in REGION_NAMES if r not in regions]
     if missing:

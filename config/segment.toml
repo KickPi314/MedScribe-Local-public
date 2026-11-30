@@ -233,7 +233,10 @@ max_anchor_y_residual_units = 0.05
 # separation). This is a measurement, not a guess, but it is less reliable, and
 # it is labelled `single_anchor:<name>` in every table, warning and manifest.
 # Set false to require both anchors and leave such pages unanchored.
-# Not exercised by the current corpus: all 7 real scans match both anchors.
+# Not exercised by the 7 original scans: all match both anchors. Exercised by
+# the later phone-photo batch (5 single-anchor frames), where none passed the
+# independent check -- such a frame is now built, checked, and refused unless
+# [frame_check] verifies it (see required_landmarks / refuse_unverified).
 allow_single_anchor = true
 
 # ===========================================================================
@@ -288,6 +291,28 @@ enabled = true
 # a landmark's tolerance is warned about; the number is printed either way.
 max_residual_units = 0.03
 
+# --- the verification GATE (added with [rotation_recovery]) -------------
+# Until the later phone-photo batch, a frame was used as soon as it was
+# built and a failed check was only a warning. That batch showed it is not safe.
+# On its 21 pages the ordinary path built 10 frames (5 two_anchor, 5
+# single_anchor) and only ONE passed this check: the single-anchor frames were
+# off by up to 0.10 anchor units at the vitals column (date_row is 0.124 units
+# tall, so that is a crop of the wrong row), and the other four two_anchor ones
+# failed at 0.032-0.086 or could not be checked at all. Cutting crops from such a frame
+# is cutting crops of an unknown part of the page (spec section 1.3).
+#
+# So a frame is now USED only when every landmark named here is LOCATED and
+# within its tolerance. Otherwise the page is refused: frame.ok = false, source
+# "unverified:<kind>", the failed checks in the reason. src/extract already
+# refuses to read any crop from a page whose frame is not ok. A landmark that
+# cannot be located FAILS the gate -- an uncheckable frame is not a checked one.
+#
+# The 7 original scans all pass (vitals 0.000-0.023, footer 0.000-0.141 units),
+# so this changes none of them. refuse_unverified = false restores the old
+# warn-only behaviour (the manifest then records "unverified_kept").
+required_landmarks = ["vitals_labels", "footer_block"]
+refuse_unverified = true
+
 [frame_check.vitals_labels]
 # The printed vitals label column (Dt / Wt / T / Spo2 / HR / MAC / Abd). Pure
 # letterhead -- the handwritten values sit to the right of the box, which was
@@ -317,6 +342,145 @@ search_box_frac = [0.00, 1.00, 0.80, 1.00]
 # than any in the corpus. Read the resid_u column in `python -m src.eval
 # segment` table [2] rather than relying on this alarm.
 max_residual_units = 0.160
+
+# ===========================================================================
+[rotation_recovery]
+# ===========================================================================
+# A second way to anchor a page, used ONLY when the ordinary path (Phase 1's
+# deskew -> [anchors] -> [frame] -> [frame_check]) does not give a VERIFIED
+# two-anchor frame. A page that anchors soundly on the ordinary path never
+# reaches this section. That is what keeps the 7 original scans byte-identical:
+# their crops are what the extraction cache is keyed on (crop image hash).
+# Code: src/segment/rotation.py (the angle search) and resolve_frame() in
+# src/segment/pipeline.py (the decision).
+#
+# WHAT GOES WRONG ON PHONE PHOTOS, measured on the 21 pages of the phone-photo
+# batch (53dd3d07cf93_p0..p11, 95976aa8b0fb_p0..p8). On the ordinary path: 5
+# two_anchor, 8 rejected for y residual or scale, 5 single_anchor, 3 unanchored.
+#
+#   1. The paper bends in the hand, so one page has more than one orientation.
+#      On 53dd3d07cf93_p4 the letterhead is level to within ~0.3 deg while the
+#      printed footer rows slope 2.35 deg. Phase 1's Hough deskew follows the
+#      body and footer: a projection sweep over the footer rows agreed with it
+#      within 0.3 deg on 13, and within 0.75 deg on all 17, of the pages where
+#      the sweep found the footer.
+#      That leaves the LETTERHEAD tilted in the deskewed frame, the two anchors
+#      disagree vertically, and the frame is 'rejected' (y_resid -54 to -81 px).
+#      The page is not mis-rotated so much as bent. The anchor frame needs the
+#      orientation of the part of the page it is built from: the letterhead.
+#   2. A second letterhead print. Its doctor block sits higher relative to the
+#      wordmark than on the reference print: -0.08 anchor units on
+#      53dd3d07cf93_p7, whose header is level by eye. Its vitals labels are
+#      spaced about 1.5x wider, and a few pages show further variants (a larger
+#      wordmark, re-ordered registration lines).
+#   3. Magnification is not predicted by dpi metadata on a photo. Anchors
+#      matched at sweep factors 0.92-1.14, outside [anchors]' +/-0.06. The
+#      letterhead magnification falls to 0.65 of the reference on the
+#      low-resolution photos, below [frame].min_scale 0.70.
+#   4. Letterhead missing: 53dd3d07cf93_p5 has none in frame, and
+#      95976aa8b0fb_p1 has it clipped and strongly rotated.
+#
+# THE METHOD: measure the letterhead's own orientation, then re-run Phase 1 with
+# it. Rotate the page by each candidate angle and template-match both anchors.
+# The angle where the SUM of the two correlation peaks is highest is the one
+# that levels the printed letterhead. The search is coarse over the whole range
+# at reduced resolution, then fine around the best angle at full resolution.
+# The angle goes back to Phase 1 as a deskew override
+# (run_pipeline(skew_override_deg=...)). The page is then re-processed with the
+# same channel separation, CLAHE and binarisation as any other page; only the
+# rotation differs. Anchors are re-matched, the frame is rebuilt with the gates
+# below, and the frame is used only if [frame_check] verifies it. The landmarks
+# are never an input to the angle, so the check stays independent.
+#
+# REJECTED ALTERNATIVES, all measured on the same 21 pages:
+#   - Deskew by the anchor PAIR's angle (the vertical residual over the span).
+#     Precise on the reference print. But the second print's doctor-block offset
+#     reads as 2.4-4.6 deg of rotation on pages that are level by eye. On
+#     53dd3d07cf93_p4/p6/p7/p11 it made the vitals and footer landmarks
+#     unlocatable.
+#   - Deskew by the printed footer rows: a projection sweep over a band located
+#     in the bottom of the page, with large blobs removed. It measures the
+#     footer, which on a bent page is the wrong end for a letterhead-built
+#     frame, and it is close to what Phase 1 already does. It also locked onto
+#     handwriting on 4 of 21 pages.
+#   - Each anchor at its own best rotation. Per-template orientation is noisy:
+#     up to 2.6 deg off the anchor-pair angle on the 7 originals, where the pair
+#     angle IS trustworthy (one print, so no offset to confound it). On the
+#     curled-corner pages (53dd3d07cf93_p8, 95976aa8b0fb_p2/p8) the doctor
+#     block still did not match at its own best angle (peak 0.27-0.29).
+#   - Keep Phase 1's rotation and only relax the gates below: 2 of 21 pages
+#     verify, against 5 with recovery.
+#   - A rotation-aware frame with rotated crops instead of a re-run of Phase 1.
+#     It would need a second crop path whose pixels nothing has been tuned on.
+#     Re-running Phase 1 with an angle keeps one crop path.
+#
+# RESULT on the 21 new pages, each overlay and crop inspected by eye:
+#   verified on the ordinary path   53dd3d07cf93_p2 (unchanged by this section)
+#   recovered and verified          53dd3d07cf93_p4 (-0.25 deg; Phase 1 had
+#                                   +2.22), p6 (-1.00; +0.36), p7 (-1.00; 0),
+#                                   p10 (-1.75; +1.45)
+#   refused                         the other 16. Each refusal names its failed
+#                                   check in the manifest.
+# Forced onto the 7 original scans for comparison only (it never runs there),
+# recovery verifies 6 of 7 with vitals residuals 0.000-0.013 units. On the
+# seventh, fd1243a1178d_p0 (the weakest doctor-block match in the corpus), the
+# joint-score curve is nearly flat, the angle comes out at -2.5 deg, and both
+# landmarks go unlocatable. A flat curve gives an unreliable angle, and the
+# independent check is what catches it.
+enabled = true
+
+# The search range, in degrees either side of level. Phase 1 refuses an angle
+# beyond [deskew].max_angle_deg = 6.0 (config/preprocess.toml) even as an
+# override, so a wider range here could only propose angles that are then
+# refused. If the best coarse angle lands ON the range edge, no angle is
+# proposed and the page is refused: the true orientation may lie outside the
+# range (95976aa8b0fb_p3).
+angle_range_deg = 6.0
+# Coarse grid. On the recovered pages the joint-score curve falls by 0.09-0.39
+# within +/-2 deg of its peak, i.e. it is a broad hill a 1 deg grid samples
+# several times; the fine grid then places the top.
+coarse_step_deg = 1.0
+# Fine grid, +/- one coarse step around the best coarse angle. 0.25 deg moves
+# the vitals column, 1.2-1.6 units from the origin, by at most 0.007 units:
+# under a quarter of its 0.03 tolerance.
+fine_step_deg = 0.25
+# The coarse grid runs on the page downscaled by this factor (4x fewer pixels).
+# The search then takes 2.2-8.2 s, and the whole page 3-10 s, on a page that
+# needs recovery. It never runs on a page that does not.
+coarse_downscale = 0.5
+# Scale sweep, as a factor on the dpi-derived scale. The coarse sweep is wide
+# because a photo's dpi metadata does not predict its magnification (measured
+# winning factors 0.92-1.14). The fine sweep and the final re-match are centred
+# on what the coarse stage found for each anchor.
+coarse_scale_halfwidth = 0.25
+coarse_scale_step = 0.02
+fine_scale_halfwidth = 0.04
+fine_scale_step = 0.01
+
+# Frame gates used INSTEAD of [frame]'s on a recovered page:
+#   min_scale 0.50: the low-resolution photos measure 0.65-0.68 (53dd3d07cf93_p10
+#     verifies at 0.677). 0.50 still refuses a span less than half the
+#     reference, i.e. an anchor matched in the wrong place.
+#   max_anchor_y_residual_units 0.10: the second print's measured offset after
+#     recovery is -0.041 (p4, p6) and -0.062 (p7). 0.10 leaves headroom and
+#     still refuses a doctor-block match ~3 text rows away from the logo's. It
+#     can afford to be looser than [frame]'s 0.05 because the frame does not use
+#     the doctor block's y at all (only its x, for the span), and because every
+#     recovered frame must pass [frame_check] anyway.
+#   allow_single_anchor false: recovery exists to produce a two-anchor frame.
+#     A single-anchor frame's scale comes from one template's matched size. On
+#     a photo the two templates' matched sizes on the SAME page disagree by up
+#     to 13%, so either one alone is not a measurement of the page's scale.
+min_scale = 0.50
+max_scale = 1.40
+max_anchor_y_residual_units = 0.10
+allow_single_anchor = false
+# Centre the [frame_check] landmark sweeps on the recovered frame's measured
+# magnification instead of on dpi (same reason as the scale sweep above). This
+# changes how a landmark is FOUND, not where the frame PREDICTS it, so the
+# residual stays an independent measurement. A wrong scale makes the landmark
+# unlocatable, and that refuses the page: it fails safe.
+landmark_scale_from_frame = true
 
 # ===========================================================================
 [source]

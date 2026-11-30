@@ -22,11 +22,8 @@ from ..preprocess.config import (
 from ..preprocess.ingest import discover_inputs, iter_pages
 from ..preprocess.pipeline import _write_png, run_pipeline
 from .anchors import (
-    build_frame,
-    check_landmarks,
     deskewed_source_gray,
     load_templates,
-    match_anchors,
 )
 from .config import (
     ANCHOR_NAMES,
@@ -39,7 +36,9 @@ from .config import (
 )
 from .pipeline import (
     DEFAULT_SEGMENT_ROOT,
+    PATH_RECOVERY,
     PRESCRIPTION_REGION,
+    resolve_frame,
     segment_dir_for,
     segment_page,
 )
@@ -136,11 +135,14 @@ def cmd_run(args: argparse.Namespace) -> int:
                     return "n/a"
                 return f"{m.score:.3f}/{m.peak_ratio:.1f}{'' if m.found else '!'}"
 
+            outcome = res.frame_resolution.get("outcome")
             if res.anchored:
                 frame_txt = (
                     f"frame={res.frame.source} span={res.frame.span_px:.0f}px "
                     f"scale={res.frame.scale:.3f}"
                 )
+                if outcome and outcome != "phase1_verified":
+                    frame_txt += f" ({outcome})"
                 ok = sum(1 for r in res.regions if r.geometry_ok)
                 nlines = len(res.lines) if res.line_info.get("split_ok") else 0
                 region_txt = (
@@ -148,7 +150,9 @@ def cmd_run(args: argparse.Namespace) -> int:
                     f"lines={nlines if nlines else 'UNSPLIT'}"
                 )
             else:
-                frame_txt = "frame=UNANCHORED"
+                frame_txt = (
+                    "frame=REFUSED" if outcome == "refused" else "frame=UNANCHORED"
+                )
                 region_txt = "regions=0 lines=0"
 
             print(
@@ -191,21 +195,19 @@ def cmd_anchors(args: argparse.Namespace) -> int:
 
     rows = []
     check_rows = []
+    rec_rows = []
     check_names = list(check_specs(scfg))
     for f in files:
         for page in iter_pages(f, cfg):
             presult = run_pipeline(page, cfg, dump_dir=None)
             gray = deskewed_source_gray(page, presult)
-            matches = match_anchors(
-                gray, scfg, page.effective_dpi, templates=templates, page_id=page.page_id
-            )
-            frame = build_frame(matches, scfg)
-            checks = {
-                c.name: c
-                for c in check_landmarks(
-                    gray, frame, scfg, page.effective_dpi, templates=templates
-                )
-            }
+            resolution = resolve_frame(page, presult, scfg, templates=templates, gray=gray)
+            # Tables [1] and [2] are the ORDINARY path (Phase 1's deskew), exactly
+            # as this probe always reported it; table [3] is what happened next.
+            a0 = resolution.attempts[0]
+            matches, frame = a0.anchors, a0.frame
+            checks = {c.name: c for c in a0.checks}
+            rec_rows.append(_recovery_row(page.page_id, resolution, check_names))
             crow = [page.page_id + (" *" if page.page_id == src_page else "")]
             for n in check_names:
                 c = checks.get(n)
@@ -233,6 +235,7 @@ def cmd_anchors(args: argparse.Namespace) -> int:
                 if frame.anchor_y_residual_px is not None
                 else "-",
                 frame.source,
+                "yes" if a0.verified else "NO",
             ])
 
     print("TEMPLATE-ANCHOR CONFIDENCE on real scans")
@@ -241,7 +244,7 @@ def cmd_anchors(args: argparse.Namespace) -> int:
     print(render_table(
         ["page_id", "logo_sc", "logo_pk", "logo_f", "logo_ok",
          "reg_sc", "reg_pk", "reg_f", "reg_ok",
-         "span_px", "scale", "y_resid", "frame"],
+         "span_px", "scale", "y_resid", "frame", "verified"],
         rows,
     ))
     print()
@@ -272,7 +275,56 @@ def cmd_anchors(args: argparse.Namespace) -> int:
               f"{scfg.get('frame_check', 'max_residual_units')}")
         print("These landmarks are matched but never fed back into the frame, so the")
         print("residual is an independent measurement (Phase 1's crosscheck rule).")
+        print()
+
+    headers = ["page_id", "p1_deg", "outcome", "rec_deg", "joint", "frame"]
+    for n in check_names:
+        headers += [f"{n[:10]}_u"]
+    headers += ["final"]
+    print("[3] Frame resolution -- rotation recovery runs only where [1]/[2] gave no")
+    print("    verified two-anchor frame")
+    print(render_table(headers, rec_rows))
+    print()
+    print("p1_deg  : Phase 1's applied deskew angle. rec_deg: the letterhead orientation")
+    print("          the recovery measured and re-ran Phase 1 with ('-' = not run).")
+    print("joint   : sum of the two anchors' correlation peaks at rec_deg.")
+    print("*_u     : the recovery frame's independent-check residual, anchor units")
+    print("          ('NF' = landmark not located, which fails the check).")
+    print("final   : the frame the page is segmented with. A frame is used only if")
+    print(f"          every landmark in {list(scfg.get('frame_check', 'required_landmarks'))}")
+    print(f"          is located within tolerance (refuse_unverified = "
+          f"{str(bool(scfg.get('frame_check', 'refuse_unverified'))).lower()}).")
     return 0
+
+
+def _recovery_row(page_id: str, resolution, check_names: list[str]) -> list[str]:
+    a0 = resolution.attempts[0]
+    rec = next((a for a in resolution.attempts if a.path == PATH_RECOVERY), None)
+    row = [
+        page_id,
+        "-" if a0.deskew_angle_deg is None else f"{a0.deskew_angle_deg:+.2f}",
+        resolution.outcome,
+    ]
+    if rec is None:
+        row += ["-", "-", "-"] + ["-"] * len(check_names)
+    else:
+        srch = rec.search
+        row += [
+            "-" if srch is None or srch.angle_deg is None else f"{srch.angle_deg:+.2f}",
+            "-" if srch is None or srch.joint_score is None else f"{srch.joint_score:.2f}",
+            rec.frame.source,
+        ]
+        by = {c.name: c for c in rec.checks}
+        for n in check_names:
+            c = by.get(n)
+            if c is None:
+                row.append("-")
+            elif c.residual_units is None:
+                row.append("NF")
+            else:
+                row.append(f"{c.residual_units:.3f}{'' if c.within_tolerance else '!'}")
+    row.append(resolution.frame.source if resolution.frame.ok else "REFUSED")
+    return row
 
 
 # ---------------------------------------------------------------------------

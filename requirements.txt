@@ -20,3 +20,24 @@
 numpy>=1.26
 opencv-python>=4.10
 pymupdf>=1.24
+
+# TERMINAL UI (python -m src.tui) -- one dependency, needed by nothing else.
+#
+# textual: the full-screen, keyboard-driven terminal UI framework src/tui/ is
+# built on. The stdlib `curses` module does not exist on Windows, which is what
+# the operator runs, so a stdlib-only TUI is not an option. It pulls in Rich
+# (rendering) and small pure-Python helpers: markdown-it-py, mdurl,
+# mdit-py-plugins, linkify-it-py, pygments, platformdirs, typing-extensions.
+#
+# NETWORK AUDIT (spec section 7), done on the installed textual 8.2.8 / rich
+# 15.0.0 tree, not assumed: no telemetry, analytics, crash reporting or update
+# check anywhere in it. The only socket code is Textual's devtools client,
+# which is created only when TEXTUAL=devtools is set AND the separate
+# `textual-dev` package is installed (it is not, and is not listed here);
+# src/tui/app.py drops that client unconditionally anyway. App.open_url would
+# start a browser, but only if called, and the TUI never calls it.
+# textual/demo/ imports httpx (not installed) to query GitHub; that is the
+# `python -m textual` demo, never imported by the TUI. pygments' urllib use is
+# confined to `if __name__ == "__main__"` scripts that regenerate its lexer
+# tables, and markdown-it-py/mdurl use urllib.parse for string handling only.
+textual>=8.2

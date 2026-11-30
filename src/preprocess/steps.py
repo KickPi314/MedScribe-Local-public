@@ -497,11 +497,51 @@ def rotate_image(img: np.ndarray, angle: float, border: int | None = None) -> np
     )
 
 
+def _deskew_override(img: np.ndarray, cfg, ctx: dict, method: str,
+                     max_angle: float, min_angle: float) -> tuple[np.ndarray, dict]:
+    """Apply a caller-supplied angle instead of estimating one.
+
+    Used ONLY by Phase 2's rotation recovery (src/segment/rotation.py), which
+    measures the letterhead's own orientation when this step's estimate left the
+    page un-anchorable, and re-runs Phase 1 with that angle so the region crops
+    keep exactly the provenance every other page's crops have (same channel
+    separation, CLAHE and binarisation, just a different rotation). No estimator
+    runs here: the angle and the reason it was supplied are recorded instead,
+    and the same page-level gates as an estimated angle still apply.
+    """
+    angle = float(ctx["skew_override_deg"])
+    info: dict[str, Any] = {
+        "method": method,
+        "effective_method": "override",
+        "angle_source": "override",
+        "override_reason": ctx.get("skew_override_reason"),
+        "estimated_angle_deg": round(angle, 3),
+        "applied": False,
+    }
+    if abs(angle) > max_angle:
+        info["reason"] = f"|angle| > max_angle_deg ({max_angle})"
+        return img, info
+    if abs(angle) < min_angle:
+        info["reason"] = f"|angle| < min_angle_deg ({min_angle})"
+        return img, info
+    out = rotate_image(img, angle)
+    info["applied"] = True
+    ctx["applied_skew_deg"] = angle
+    if ctx.get("source_gray") is not None:
+        ctx["source_gray_deskewed"] = rotate_image(ctx["source_gray"], angle)
+    return out, info
+
+
 def deskew(img: np.ndarray, cfg, ctx: dict) -> tuple[np.ndarray, dict]:
     method = str(cfg.get("deskew", "method"))
     estimate_on = str(cfg.get("deskew", "estimate_on"))
     max_angle = float(cfg.get("deskew", "max_angle_deg"))
     min_angle = float(cfg.get("deskew", "min_angle_deg"))
+
+    # A caller-supplied angle (Phase 2 rotation recovery only). Absent on every
+    # ordinary run, in which case nothing below this line changes behaviour.
+    if ctx.get("skew_override_deg") is not None:
+        return _deskew_override(img, cfg, ctx, method, max_angle, min_angle)
 
     if estimate_on == "source_gray":
         src = ctx.get("source_gray")

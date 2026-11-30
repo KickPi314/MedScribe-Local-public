@@ -182,6 +182,16 @@ estimate_on = "source_gray"
 # PAGE-LEVEL plausibility gate. Rotations beyond this are treated as a failed
 # estimate and skipped, rather than gambling a large rotation on a bad
 # measurement. Largest real skew in the corpus is 1.91 deg.
+#
+# This gate (and min_angle_deg below) also applies to a SUPPLIED angle. Phase 2's
+# rotation recovery (config/segment.toml, [rotation_recovery]) re-runs this
+# pipeline with run_pipeline(skew_override_deg=...) when the estimate made here
+# left a page without a verified anchor frame. That happens on phone photos of a
+# bent slip, where Hough follows the body and footer but the letterhead sits at
+# a different angle. The override replaces only the ESTIMATE: no estimator runs,
+# and the manifest records "angle_source": "override" and the reason. Every
+# other step and setting is unchanged. No setting here turns the override on;
+# an ordinary run never sets it, and its output is unchanged.
 max_angle_deg = 6.0
 # Below this the rotation is not worth the interpolation blur.
 min_angle_deg = 0.15

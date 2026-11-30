@@ -29,7 +29,8 @@ import numpy as np
 from ..preprocess.config import Config, ConfigError, PROJECT_ROOT
 from ..preprocess.config import STEP_NAMES
 from ..preprocess.ingest import PageImage
-from ..preprocess.pipeline import PipelineResult, _write_png
+from ..preprocess.pipeline import PipelineResult, _write_png, run_pipeline
+from ..preprocess.steps import to_gray
 from .anchors import (
     AnchorFrame,
     AnchorMatch,
@@ -37,12 +38,16 @@ from .anchors import (
     build_frame,
     check_landmarks,
     deskewed_source_gray,
+    dpi_scale_for,
     load_templates,
+    match_anchor,
     match_anchors,
+    verify_frame,
 )
-from .config import ANCHOR_NAMES
+from .config import ANCHOR_NAMES, template_specs
 from .lines import LineBand, split_lines
 from .regions import RegionCrop, crop_regions
+from .rotation import RotationSearch, search_letterhead_rotation
 
 DEFAULT_SEGMENT_ROOT = PROJECT_ROOT / "data" / "segments"
 
@@ -64,6 +69,9 @@ class SegmentResult:
     line_dumps: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     duration_s: float = 0.0
+    # How the frame was arrived at: which attempts ran, which was accepted, and
+    # why (see resolve_frame). Written to the manifest as "frame_resolution".
+    frame_resolution: dict[str, Any] = field(default_factory=dict)
 
     @property
     def anchored(self) -> bool:
@@ -134,6 +142,277 @@ def _crop_source(presult: PipelineResult, cfg: Config) -> tuple[np.ndarray, str,
 
 
 # ---------------------------------------------------------------------------
+# deciding the frame: Phase 1's deskew first, rotation recovery second
+# ---------------------------------------------------------------------------
+
+PATH_PHASE1 = "phase1_deskew"
+PATH_RECOVERY = "rotation_recovery"
+RECOVERED_SOURCE_SUFFIX = ":rotation_recovered"
+
+
+@dataclass
+class FrameAttempt:
+    """One way of anchoring a page, and what the independent check said."""
+
+    path: str
+    presult: PipelineResult | None
+    gray: np.ndarray | None
+    anchors: dict[str, AnchorMatch]
+    frame: AnchorFrame
+    checks: list[LandmarkCheck]
+    verified: bool
+    problems: list[str]
+    deskew_angle_deg: float | None = None
+    search: RotationSearch | None = None
+
+    def summary(self) -> dict[str, Any]:
+        return {
+            "path": self.path,
+            "deskew_angle_deg": (
+                None if self.deskew_angle_deg is None
+                else round(float(self.deskew_angle_deg), 3)
+            ),
+            "frame": self.frame.as_dict(),
+            "anchors": {k: v.as_dict() for k, v in self.anchors.items()},
+            "frame_check": [c.as_dict() for c in self.checks],
+            "verified": self.verified,
+            "problems": self.problems,
+            "rotation_search": None if self.search is None else self.search.as_dict(),
+        }
+
+
+@dataclass
+class FrameResolution:
+    attempts: list[FrameAttempt]
+    accepted: FrameAttempt | None
+    frame: AnchorFrame
+    # "phase1_verified"   -- the ordinary path, verified; recovery never ran
+    # "recovered"         -- Phase 1's frame was unusable, recovery's verified
+    # "phase1_degraded"   -- recovery failed, but Phase 1's (single-anchor)
+    #                        frame did verify
+    # "refused"           -- no attempt produced a verified frame
+    # "unverified_kept"   -- [frame_check].refuse_unverified = false: the old
+    #                        warn-only behaviour
+    outcome: str
+
+    @property
+    def reported(self) -> FrameAttempt:
+        """The attempt whose anchors/checks are shown: the accepted one, else
+        the last one that got as far as building a frame, else Phase 1's."""
+        if self.accepted is not None:
+            return self.accepted
+        for a in reversed(self.attempts):
+            if a.frame.ok:
+                return a
+        return self.attempts[0]
+
+    def summary(self) -> dict[str, Any]:
+        return {
+            "outcome": self.outcome,
+            "accepted_path": None if self.accepted is None else self.accepted.path,
+            "attempts": [a.summary() for a in self.attempts],
+        }
+
+
+def _attempt_phase1(page: PageImage, presult: PipelineResult, gray: np.ndarray,
+                    cfg: Config, templates) -> FrameAttempt:
+    """The ordinary path, unchanged: anchors on Phase 1's deskewed frame."""
+    anchors = match_anchors(
+        gray, cfg, page.effective_dpi, templates=templates, page_id=page.page_id
+    )
+    frame = build_frame(anchors, cfg)
+    checks: list[LandmarkCheck] = []
+    if frame.ok:
+        checks = check_landmarks(gray, frame, cfg, page.effective_dpi, templates=templates)
+    verified, problems = verify_frame(frame, checks, cfg)
+    return FrameAttempt(
+        path=PATH_PHASE1, presult=presult, gray=gray, anchors=anchors,
+        frame=frame, checks=checks, verified=verified, problems=problems,
+        deskew_angle_deg=presult.ctx.get("applied_skew_deg"),
+    )
+
+
+def _recovery_gates(cfg: Config) -> dict[str, Any]:
+    sec = "rotation_recovery"
+    return {
+        "min_scale": float(cfg.get(sec, "min_scale")),
+        "max_scale": float(cfg.get(sec, "max_scale")),
+        "max_anchor_y_residual_units": float(cfg.get(sec, "max_anchor_y_residual_units")),
+        "allow_single_anchor": bool(cfg.get(sec, "allow_single_anchor")),
+    }
+
+
+def _attempt_recovery(page: PageImage, presult: PipelineResult, cfg: Config,
+                      templates, why: str) -> FrameAttempt:
+    """Measure the letterhead's orientation, re-run Phase 1 with it, re-anchor."""
+
+    def failed(reason: str, search: RotationSearch | None = None) -> FrameAttempt:
+        return FrameAttempt(
+            path=PATH_RECOVERY, presult=None, gray=None, anchors={},
+            frame=AnchorFrame(ok=False, source="recovery_failed", reason=reason),
+            checks=[], verified=False, problems=[reason], search=search,
+        )
+
+    pcfg = presult.config
+    if pcfg is None:
+        return failed(
+            "the Phase 1 result does not carry its preprocess config, so Phase 1 "
+            "cannot be re-run with a different deskew angle"
+        )
+    search = search_letterhead_rotation(
+        to_gray(page.image), cfg, page.effective_dpi, templates
+    )
+    if not search.ok:
+        return failed(f"rotation search: {search.reason}", search)
+
+    presult2 = run_pipeline(
+        page, pcfg, dump_dir=None,
+        skew_override_deg=search.angle_deg,
+        skew_override_reason=f"Phase 2 rotation recovery ({why})",
+    )
+    dstage = presult2.stage("deskew")
+    min_angle = float(pcfg.get("deskew", "min_angle_deg"))
+    if (dstage is None or not dstage.enabled) and abs(search.angle_deg) >= min_angle:
+        return failed(
+            "Phase 1's deskew step is disabled, so the recovered angle cannot be "
+            "applied", search,
+        )
+    if dstage is not None and dstage.enabled and not dstage.info.get("applied") \
+            and abs(search.angle_deg) >= min_angle:
+        return failed(
+            f"Phase 1 refused the recovered deskew angle {search.angle_deg:+.2f} "
+            f"deg ({dstage.info.get('reason')})", search,
+        )
+    gray2 = deskewed_source_gray(page, presult2)
+
+    # Re-match on the re-processed page itself, each anchor's sweep centred on
+    # the scale the search measured for it: a phone photo's magnification is
+    # not predicted by its dpi metadata.
+    specs = template_specs(cfg)
+    hw = float(cfg.get("rotation_recovery", "fine_scale_halfwidth"))
+    ss = float(cfg.get("rotation_recovery", "fine_scale_step"))
+    src_page_id = str(cfg.get("templates", "source_page_id"))
+    ds = dpi_scale_for(cfg, page.effective_dpi)
+    anchors = {}
+    for n in ANCHOR_NAMES:
+        hint = search.anchor_scales.get(n) or [ds[0], ds[1]]
+        anchors[n] = match_anchor(
+            gray2, templates[n], cfg, n, specs[n], (hint[0], hint[1]),
+            is_template_source=(page.page_id == src_page_id),
+            sweep_halfwidth=hw, sweep_step=ss,
+        )
+    frame = build_frame(anchors, cfg, gates=_recovery_gates(cfg))
+    if frame.ok:
+        frame.source = frame.source + RECOVERED_SOURCE_SUFFIX
+        frame.reason = (
+            (frame.reason + "; " if frame.reason else "")
+            + f"anchored after rotation recovery: Phase 1 re-run with the "
+            f"letterhead's measured orientation, deskew {search.angle_deg:+.2f} deg"
+        )
+    checks: list[LandmarkCheck] = []
+    if frame.ok:
+        hint = (frame.scale, frame.scale) if bool(
+            cfg.get("rotation_recovery", "landmark_scale_from_frame")
+        ) else None
+        checks = check_landmarks(
+            gray2, frame, cfg, page.effective_dpi, templates=templates, scale_hint=hint
+        )
+    verified, problems = verify_frame(frame, checks, cfg)
+    return FrameAttempt(
+        path=PATH_RECOVERY, presult=presult2, gray=gray2, anchors=anchors,
+        frame=frame, checks=checks, verified=verified, problems=problems,
+        deskew_angle_deg=presult2.ctx.get("applied_skew_deg"), search=search,
+    )
+
+
+def _refusal(attempt: FrameAttempt, recovery: FrameAttempt | None) -> AnchorFrame:
+    """The frame reported when no attempt verified. Never ``ok``."""
+    f = attempt.frame
+    parts = []
+    if f.ok:
+        parts.append(
+            f"the {f.source} frame failed its independent check: "
+            + "; ".join(attempt.problems)
+        )
+    else:
+        parts.append(f.reason or f.source)
+    if recovery is not None and recovery is not attempt:
+        parts.append("rotation recovery: " + "; ".join(recovery.problems))
+    reason = (
+        "; ".join(parts)
+        + ". Refusing the page rather than cutting crops from an unverified frame "
+        "(spec section 1.3)"
+    )
+    return AnchorFrame(
+        ok=False,
+        source=f.source if not f.ok else f"unverified:{f.source}",
+        reason=reason,
+        origin_x=f.origin_x,
+        origin_y=f.origin_y,
+        span_px=f.span_px,
+        scale=f.scale,
+        anchor_y_residual_px=f.anchor_y_residual_px,
+        anchors_used=list(f.anchors_used),
+    )
+
+
+def resolve_frame(
+    page: PageImage,
+    presult: PipelineResult,
+    cfg: Config,
+    templates: dict[str, np.ndarray] | None = None,
+    gray: np.ndarray | None = None,
+) -> FrameResolution:
+    """Anchor one page: the ordinary path first, rotation recovery only if needed.
+
+    The ordinary path is exactly the pre-recovery behaviour -- anchors matched on
+    Phase 1's deskewed page, ``[frame]`` gates, ``[frame_check]`` landmarks.
+    When it yields a two-anchor frame that its independent check verifies, it is
+    used as is and NOTHING else runs, so a page that anchored soundly before
+    anchors identically now, and its crops are byte-identical.
+
+    Otherwise, when ``[rotation_recovery].enabled``, the page is re-anchored
+    after re-running Phase 1 with the letterhead's measured orientation. A frame
+    is only ever used if its independent check verifies it; with
+    ``[frame_check].refuse_unverified`` (the default) a page with no verified
+    frame is refused outright instead of being cropped from a frame known to be
+    off or impossible to check.
+    """
+    templates = templates if templates is not None else load_templates(cfg)
+    if gray is None:
+        gray = deskewed_source_gray(page, presult)
+    a0 = _attempt_phase1(page, presult, gray, cfg, templates)
+    if a0.verified and a0.frame.source == "two_anchor":
+        return FrameResolution([a0], a0, a0.frame, "phase1_verified")
+
+    attempts = [a0]
+    recovery = None
+    # With the check switched off nothing can be verified, so a recovered frame
+    # could never be accepted; do not spend the search on it.
+    if bool(cfg.get("rotation_recovery", "enabled")) and bool(
+        cfg.get("frame_check", "enabled")
+    ):
+        why = (
+            f"Phase 1 frame {a0.frame.source}"
+            + (": " + "; ".join(a0.problems) if a0.problems else "")
+        )
+        recovery = _attempt_recovery(page, presult, cfg, templates, why[:300])
+        attempts.append(recovery)
+        if recovery.verified:
+            return FrameResolution(attempts, recovery, recovery.frame, "recovered")
+    if a0.verified:
+        # e.g. a single-anchor frame the landmarks confirm, after recovery could
+        # not produce a two-anchor one
+        return FrameResolution(attempts, a0, a0.frame, "phase1_degraded")
+    if not bool(cfg.get("frame_check", "refuse_unverified")):
+        accepted = a0 if a0.frame.ok else None
+        return FrameResolution(attempts, accepted, a0.frame, "unverified_kept")
+    res = FrameResolution(attempts, None, a0.frame, "refused")
+    res.frame = _refusal(res.reported, recovery)
+    return res
+
+
+# ---------------------------------------------------------------------------
 # the stage
 # ---------------------------------------------------------------------------
 
@@ -177,14 +456,43 @@ def segment_page(
         res.duration_s = time.perf_counter() - t0
         return res
 
-    res.anchors = match_anchors(
-        gray, cfg, page.effective_dpi, templates=templates, page_id=page.page_id
-    )
-    res.frame = build_frame(res.anchors, cfg)
+    templates = templates if templates is not None else load_templates(cfg)
+    resolution = resolve_frame(page, presult, cfg, templates=templates, gray=gray)
+    shown = resolution.reported
+    res.anchors = shown.anchors
+    res.frame = resolution.frame
+    # Independent check: printed landmarks the frame did not use. Reported,
+    # never fed back to adjust the frame (same rule as Phase 1's crosscheck).
+    res.checks = shown.checks
+    res.frame_resolution = resolution.summary()
+
+    if shown.path == PATH_RECOVERY and shown.presult is not None:
+        # Crops, overlay and line split all come from the re-processed page.
+        src_img, src_stage, notes = _crop_source(shown.presult, cfg)
+        res.crop_source_stage = src_stage
+        res.warnings.extend(notes)
+        gray = shown.gray
+        first = resolution.attempts[0]
+        if resolution.outcome == "recovered":
+            res.warnings.append(
+                f"rotation recovery: Phase 1's deskew ({_fmt_angle(first.deskew_angle_deg)}) "
+                f"gave no verified frame ({'; '.join(first.problems)}); the page was "
+                f"re-processed with the letterhead's measured orientation "
+                f"({_fmt_angle(shown.deskew_angle_deg)})"
+            )
+        if gray.shape[:2] != src_img.shape[:2]:
+            res.warnings.append(
+                f"anchor frame {gray.shape[:2]} and crop source {src_img.shape[:2]} "
+                f"have different shapes; refusing to segment this page"
+            )
+            res.frame = AnchorFrame(
+                ok=False, source="refused:shape_mismatch",
+                reason="recovered anchor frame and crop source differ in shape",
+            )
 
     for name in ANCHOR_NAMES:
-        m = res.anchors[name]
-        if not m.found:
+        m = res.anchors.get(name)
+        if m is not None and not m.found:
             res.warnings.append(f"anchor {name!r} not located: {m.reason}")
     if not res.frame.ok:
         res.warnings.append(f"page not anchored: {res.frame.reason}")
@@ -195,11 +503,6 @@ def segment_page(
     if res.frame.source.startswith("single_anchor"):
         res.warnings.append(f"degraded frame: {res.frame.reason}")
 
-    # Independent check: printed landmarks the frame did not use. Reported,
-    # never fed back to adjust the frame (same rule as Phase 1's crosscheck).
-    res.checks = check_landmarks(
-        gray, res.frame, cfg, page.effective_dpi, templates=templates
-    )
     for c in res.checks:
         if not c.found:
             res.warnings.append(
@@ -382,6 +685,21 @@ def _overlay(gray: np.ndarray, res: SegmentResult, cfg: Config) -> np.ndarray | 
         for band in res.lines:
             cv2.line(bgr, (px0, py0 + band.y0), (px1, py0 + band.y0), (255, 255, 0), 2)
             cv2.line(bgr, (px0, py0 + band.y1), (px1, py0 + band.y1), (255, 255, 0), 2)
+    # Only pages that did NOT anchor on the ordinary path get a banner, so an
+    # ordinary page's overlay is unchanged by the recovery machinery.
+    outcome = res.frame_resolution.get("outcome")
+    if outcome and outcome != "phase1_verified":
+        attempts = res.frame_resolution.get("attempts") or []
+        angles = ", ".join(
+            f"{a['path']} {'-' if a['deskew_angle_deg'] is None else format(a['deskew_angle_deg'], '+.2f')}"
+            f"{' verified' if a['verified'] else ' unverified'}"
+            for a in attempts
+        )
+        text = f"{outcome.upper()}: {res.frame.source} | {angles}"
+        colour = (0, 150, 0) if res.anchored else (0, 0, 255)
+        cv2.rectangle(bgr, (0, 0), (bgr.shape[1], 44), (255, 255, 255), -1)
+        cv2.putText(bgr, text[:120], (8, 32), cv2.FONT_HERSHEY_SIMPLEX, 0.9,
+                    colour, 2, cv2.LINE_AA)
     return bgr
 
 
@@ -399,6 +717,7 @@ def _manifest(page: PageImage, cfg: Config, res: SegmentResult) -> dict[str, Any
         "anchors": {k: v.as_dict() for k, v in res.anchors.items()},
         "frame": None if res.frame is None else res.frame.as_dict(),
         "frame_check": [c.as_dict() for c in res.checks],
+        "frame_resolution": res.frame_resolution,
         "regions": [r.as_dict() for r in res.regions],
         "prescription_lines": {
             "info": res.line_info,
@@ -422,6 +741,10 @@ def _manifest(page: PageImage, cfg: Config, res: SegmentResult) -> dict[str, Any
         },
         "config": cfg.as_dict(),
     }
+
+
+def _fmt_angle(a: float | None) -> str:
+    return "no rotation" if a is None else f"{a:+.2f} deg"
 
 
 def segment_dir_for(page_id: str, root: str | Path | None = None) -> Path:

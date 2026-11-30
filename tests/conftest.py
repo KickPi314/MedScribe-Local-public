@@ -291,8 +291,33 @@ class Synth:
         return p
 
 
-def build_synth(root: Path, **fake_kwargs: Any) -> Synth:
-    """``fake_kwargs`` go to every :class:`FakeOllama` the workspace builds."""
+def _store_both_passes(ws: Workspace, page_id: str, region: str, i: int | None,
+                       data: bytes) -> None:
+    """Cache entries for both passes over one crop, keyed exactly as
+    extract_region keys them, with the synthetic replies in REPLIES."""
+    cfg = ws.extract_cfg
+    segment_region = str(region_spec(cfg, region)["segment_region"])
+    for tag, prompt in zip(("A", "B"), region_prompt_names(cfg, region)):
+        version = str(prompt_spec(cfg, prompt)["version"])
+        reply = REPLIES[(region, tag, i)] if i is not None else REPLIES[(region, tag)]
+        text = reply if isinstance(reply, str) else json.dumps(reply)
+        key = cache_mod.make_key(data, segment_region, cfg, version)
+        cache_mod.store(key, cfg, {
+            "page_id": page_id, "region_key": region, "prompt_name": prompt,
+            "line_index": i, "crop_path": f"synthetic/{region}", "crop_shape_hw": None,
+            "raw_response": text, "raw_response_field": "response",
+            "model_meta": {"model": ws.model, "done_reason": "stop",
+                           "total_duration": 1_000_000_000, "load_duration": 0,
+                           "prompt_eval_count": 300, "prompt_eval_duration": 200_000_000,
+                           "eval_count": 20, "eval_duration": 500_000_000},
+            "warnings": [],
+        })
+
+
+def build_synth(root: Path, *, extra_overrides: tuple[str, ...] = (),
+                **fake_kwargs: Any) -> Synth:
+    """``fake_kwargs`` go to every :class:`FakeOllama` the workspace builds;
+    ``extra_overrides`` are further ``SECTION.KEY=VALUE`` extract overrides."""
     rng = np.random.default_rng(20260101)
     scans = root / "scans"
     scans.mkdir(parents=True)
@@ -317,6 +342,7 @@ def build_synth(root: Path, **fake_kwargs: Any) -> Synth:
             f"cache.dir={_toml_path(root / 'cache')}",
             f"output.dir={_toml_path(root / 'out' / 'extract')}",
             f"output.agreement_dir={_toml_path(root / 'out' / 'agreement')}",
+            *extra_overrides,
         ],
         eval_overrides={"fixtures": {"dir": (root / "fixtures").as_posix()}},
         dumps_root=root / "dumps",
@@ -355,23 +381,7 @@ def build_synth(root: Path, **fake_kwargs: Any) -> Synth:
 
     # -- cache entries, keyed exactly as extract_region keys them ----------
     for (region, i), data in synth.crops.items():
-        spec = region_spec(cfg, region)
-        segment_region = str(spec["segment_region"])
-        for tag, prompt in zip(("A", "B"), region_prompt_names(cfg, region)):
-            version = str(prompt_spec(cfg, prompt)["version"])
-            reply = REPLIES[(region, tag, i)] if i is not None else REPLIES[(region, tag)]
-            text = reply if isinstance(reply, str) else json.dumps(reply)
-            key = cache_mod.make_key(data, segment_region, cfg, version)
-            cache_mod.store(key, cfg, {
-                "page_id": good, "region_key": region, "prompt_name": prompt,
-                "line_index": i, "crop_path": f"synthetic/{region}", "crop_shape_hw": None,
-                "raw_response": text, "raw_response_field": "response",
-                "model_meta": {"model": ws.model, "done_reason": "stop",
-                               "total_duration": 1_000_000_000, "load_duration": 0,
-                               "prompt_eval_count": 300, "prompt_eval_duration": 200_000_000,
-                               "eval_count": 20, "eval_duration": 500_000_000},
-                "warnings": [],
-            })
+        _store_both_passes(ws, good, region, i, data)
 
     # -- ground truth for the good page only ------------------------------
     fx_dir = root / "fixtures"
@@ -393,3 +403,142 @@ def build_synth(root: Path, **fake_kwargs: Any) -> Synth:
 @pytest.fixture
 def synth(tmp_path: Path) -> Synth:
     return build_synth(tmp_path / "ws")
+
+
+# ---------------------------------------------------------------------------
+# more synthetic pages: any Phase 2 frame kind, multi-page PDFs
+# ---------------------------------------------------------------------------
+
+#: Synthetic Phase 2 frames, shaped like src/segment/anchors.py's AnchorFrame.
+#: Kinds are an open set: the last two are invented to stand for a kind added
+#: to Phase 2 later, one usable and one not. The reasons are placeholders.
+FRAMES: dict[str, dict[str, Any] | None] = {
+    "rejected": {"ok": False, "source": "rejected", "scale": None,
+                 "reason": "SYNTHETIC anchors disagree vertically by 81px"},
+    "unanchored": {"ok": False, "source": "unanchored", "scale": None,
+                   "reason": "SYNTHETIC no letterhead anchor cleared the floors"},
+    "single": {"ok": True, "source": "single_anchor:logo", "scale": 0.95,
+               "reason": "SYNTHETIC only the logo anchor cleared the floors"},
+    "two": {"ok": True, "source": "two_anchor", "scale": 1.0, "reason": None},
+    "new_ok": {"ok": True, "source": "four_point_homography", "scale": 1.02, "reason": None},
+    "new_bad": {"ok": False, "source": "perspective_too_steep", "scale": None,
+                "reason": "SYNTHETIC tilt beyond the configured limit"},
+    "null": None,  # Phase 2 refused before building any frame
+}
+
+
+def add_scan(synth: Synth, name: str, seed: int) -> str:
+    """A further synthetic single-page scan; returns its page_id."""
+    path = synth.root / "scans" / f"{name}.png"
+    path.write_bytes(_scan(np.random.default_rng(seed)))
+    return page_id_for(path, 0)
+
+
+def add_pdf(synth: Synth, name: str, n_pages: int) -> list[str]:
+    """A synthetic multi-page PDF (vector boxes, no text); returns its page_ids."""
+    from src.preprocess import ingest
+
+    doc = ingest.fitz.open()
+    for i in range(n_pages):
+        page = doc.new_page(width=420, height=595)
+        page.draw_rect(ingest.fitz.Rect(30 + 25 * i, 40, 300, 70),
+                       color=(0, 0, 0), fill=(0.3, 0.3, 0.3))
+    path = synth.root / "scans" / f"{name}.pdf"
+    doc.save(str(path))
+    doc.close()
+    return [page_id_for(path, i) for i in range(n_pages)]
+
+
+def write_phase2(synth: Synth, page_id: str, frame: dict[str, Any] | None, *,
+                 crops: bool, cache: bool, bad_regions: tuple[str, ...] = (),
+                 seed: int = 7) -> None:
+    """Write what Phase 2 would leave for ``page_id`` with this ``frame``.
+
+    An anchored frame gets the full region list (``bad_regions`` marked
+    ``geometry_ok: false``, with no crop, as src/segment/regions.py does). A
+    frame that is not ok gets no regions and no line split, as
+    src/segment/pipeline.py writes it. ``crops``/``cache`` add crop files and
+    cache entries for every region not in ``bad_regions`` -- for a not-ok
+    frame, that is the debris of an earlier segmentation that did anchor.
+    """
+    cfg = synth.cfg
+    rng = np.random.default_rng(seed)
+    seg_dir = synth.ws.segments_root / page_id
+    seg_dir.mkdir(parents=True, exist_ok=True)
+    anchored = bool(frame and frame.get("ok"))
+    if crops:
+        for region in EXTRACT_REGIONS:
+            spec = region_spec(cfg, region)
+            if spec["segment_region"] in bad_regions:
+                continue
+            for i in (list(range(N_LINES)) if spec.get("per_line") else [None]):
+                name = str(spec["crop_file"])
+                name = name.format(index=i) if i is not None else name
+                data = _png(rng, 30 + int(rng.integers(0, 40)), 100)
+                (seg_dir / name).write_bytes(data)
+                if cache:
+                    _store_both_passes(synth.ws, page_id, region, i, data)
+    warnings: list[str] = []
+    if frame is not None and not anchored:
+        warnings.append(f"page not anchored: {frame['reason']}")
+    if anchored and frame.get("reason"):
+        warnings.append(f"degraded frame: {frame['reason']}")
+        warnings.append("frame-check landmark 'synthetic_mark' sits 50px from where the "
+                        "frame predicts it (SYNTHETIC)")
+    manifest = {
+        "schema_version": 1, "phase": 2, "stage": "region_segmentation", "page_id": page_id,
+        "frame": frame,
+        "regions": [
+            {"name": n, "enabled": True, "geometry_ok": n not in bad_regions,
+             "clamped": False, "dump": None if n in bad_regions else f"{n}.png",
+             "notes": ["SYNTHETIC box outside the page"] if n in bad_regions else []}
+            for n in REGION_NAMES
+        ] if anchored else [],
+        "prescription_lines": {
+            "info": {"split_ok": True, "lines": N_LINES}, "bands": [],
+            "dumps": [f"prescription_block_line_{i}.png" for i in range(N_LINES)],
+        } if anchored else {"info": {}, "bands": [], "dumps": []},
+        "warnings": warnings,
+    }
+    (seg_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+
+@dataclass
+class Geo:
+    """The synthetic workspace plus one page per frame kind and a 3-page PDF."""
+
+    synth: Synth
+    #: frame label (a FRAMES key, or "bad_region") -> page_id
+    ids: dict[str, str]
+    pdf: list[str]
+
+    @property
+    def refused(self) -> list[str]:
+        return [self.ids[k] for k in ("rejected", "unanchored", "new_bad", "null")]
+
+
+def build_geo(root: Path, **kwargs: Any) -> Geo:
+    synth = build_synth(root, **kwargs)
+    ids: dict[str, str] = {}
+    layout = {
+        # label: (frame, crops, cache, bad regions)
+        "rejected": (FRAMES["rejected"], True, True, ()),  # stale crops AND readings
+        "unanchored": (FRAMES["unanchored"], False, False, ()),
+        "single": (FRAMES["single"], True, True, ()),
+        "new_ok": (FRAMES["new_ok"], True, True, ()),
+        "new_bad": (FRAMES["new_bad"], False, False, ()),
+        "null": (FRAMES["null"], False, False, ()),
+        "bad_region": (FRAMES["two"], True, False, ("vitals_column",)),
+    }
+    for n, (label, (frame, crops, cache, bad)) in enumerate(layout.items()):
+        pid = add_scan(synth, f"geo_{n}_{label}", seed=1000 + n)
+        write_phase2(synth, pid, frame, crops=crops, cache=cache, bad_regions=bad,
+                     seed=2000 + n)
+        ids[label] = pid
+    pdf = add_pdf(synth, "geo_batch", 3)
+    return Geo(synth=synth, ids=ids, pdf=pdf)
+
+
+@pytest.fixture
+def geo(tmp_path: Path) -> Geo:
+    return build_geo(tmp_path / "ws")

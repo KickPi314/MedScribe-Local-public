@@ -158,6 +158,8 @@ def match_anchor(
     spec: dict[str, Any],
     dpi_scale: tuple[float, float],
     is_template_source: bool = False,
+    sweep_halfwidth: float | None = None,
+    sweep_step: float | None = None,
 ) -> AnchorMatch:
     """Locate one letterhead template in ``gray`` (deskewed page luminance).
 
@@ -165,10 +167,20 @@ def match_anchor(
     ``search_box_frac``). It is passed in rather than looked up so the same
     matcher serves both the two frame anchors and the independent frame-check
     landmarks in ``[frame_check]``.
+
+    ``dpi_scale`` is the scale hypothesis the sweep is centred on.
+    ``sweep_halfwidth`` / ``sweep_step`` default to ``[anchors]``; only the
+    rotation recovery (src/segment/rotation.py) passes its own, because a phone
+    photo's magnification is not predicted by its dpi metadata.
     """
     x0f, x1f, y0f, y1f = spec["search_box_frac"]
-    half = float(cfg.get("anchors", "scale_sweep_halfwidth"))
-    step = float(cfg.get("anchors", "scale_sweep_step"))
+    half = float(
+        cfg.get("anchors", "scale_sweep_halfwidth") if sweep_halfwidth is None
+        else sweep_halfwidth
+    )
+    step = float(
+        cfg.get("anchors", "scale_sweep_step") if sweep_step is None else sweep_step
+    )
     min_score = float(cfg.get("anchors", "min_score"))
     min_peak_ratio = float(cfg.get("anchors", "min_peak_ratio"))
     excl = float(cfg.get("anchors", "peak_exclusion_frac"))
@@ -409,16 +421,31 @@ def reference_span(cfg: Config) -> float:
     return span
 
 
-def build_frame(matches: dict[str, AnchorMatch], cfg: Config) -> AnchorFrame:
-    """Derive the coordinate frame from whatever anchors were confidently found."""
+def build_frame(
+    matches: dict[str, AnchorMatch],
+    cfg: Config,
+    gates: dict[str, Any] | None = None,
+) -> AnchorFrame:
+    """Derive the coordinate frame from whatever anchors were confidently found.
+
+    ``gates`` optionally replaces the ``[frame]`` plausibility gates
+    (``min_scale``, ``max_scale``, ``max_anchor_y_residual_units``,
+    ``allow_single_anchor``). Only the rotation recovery passes it, with the
+    values from ``[rotation_recovery]``; ``None`` reads ``[frame]`` as always.
+    """
     origins = _reference_origins(cfg)
     ref_span = reference_span(cfg)
     ref_dy = origins["registration_block"][1] - origins["logo"][1]
 
-    min_scale = float(cfg.get("frame", "min_scale"))
-    max_scale = float(cfg.get("frame", "max_scale"))
-    max_resid = float(cfg.get("frame", "max_anchor_y_residual_units"))
-    allow_single = bool(cfg.get("frame", "allow_single_anchor"))
+    g = gates or {}
+    min_scale = float(g.get("min_scale", cfg.get("frame", "min_scale")))
+    max_scale = float(g.get("max_scale", cfg.get("frame", "max_scale")))
+    max_resid = float(g.get(
+        "max_anchor_y_residual_units", cfg.get("frame", "max_anchor_y_residual_units")
+    ))
+    allow_single = bool(g.get(
+        "allow_single_anchor", cfg.get("frame", "allow_single_anchor")
+    ))
 
     found = [n for n in ANCHOR_NAMES if matches[n].found]
 
@@ -570,8 +597,17 @@ def check_landmarks(
     cfg: Config,
     page_dpi: tuple[float, float] | None,
     templates: dict[str, np.ndarray] | None = None,
+    scale_hint: tuple[float, float] | None = None,
 ) -> list[LandmarkCheck]:
-    """Match every ``[frame_check.<name>]`` landmark and compare with the frame."""
+    """Match every ``[frame_check.<name>]`` landmark and compare with the frame.
+
+    ``scale_hint`` replaces the dpi-derived scale the landmark sweep is centred
+    on. Only the rotation recovery passes it (the frame's own measured
+    magnification): a phone photo's dpi metadata does not predict its
+    magnification, and a sweep centred on the wrong scale finds nothing. It
+    changes how the landmark is FOUND, not where the frame PREDICTS it, so the
+    residual stays an independent measurement.
+    """
     if not bool(cfg.get("frame_check", "enabled")):
         return []
     landmarks = check_specs(cfg)
@@ -582,7 +618,7 @@ def check_landmarks(
     ref_span = reference_span(cfg)
     lx, ly = origins["logo"]
     default_tol = float(cfg.get("frame_check", "max_residual_units"))
-    dpi_scale = dpi_scale_for(cfg, page_dpi)
+    dpi_scale = scale_hint if scale_hint is not None else dpi_scale_for(cfg, page_dpi)
 
     out: list[LandmarkCheck] = []
     for name, spec in landmarks.items():
@@ -616,3 +652,42 @@ def check_landmarks(
             chk.within_tolerance = bool(chk.residual_units <= chk.tolerance_units)
         out.append(chk)
     return out
+
+
+# ---------------------------------------------------------------------------
+# is the frame usable?
+# ---------------------------------------------------------------------------
+
+
+def verify_frame(
+    frame: AnchorFrame, checks: list[LandmarkCheck], cfg: Config
+) -> tuple[bool, list[str]]:
+    """``(verified, problems)``: did the independent check confirm the frame?
+
+    A frame is verified when it was built (``frame.ok``) AND every landmark named
+    in ``[frame_check].required_landmarks`` was located AND sits within its
+    tolerance of where the frame predicts it. A landmark that could not be
+    located is a failure, not a pass: an unverifiable frame is not a verified
+    one (spec section 1.3).
+
+    This only REPORTS; whether an unverified frame is refused is the caller's
+    decision, made from ``[frame_check].refuse_unverified``.
+    """
+    problems: list[str] = []
+    if not frame.ok:
+        return False, [f"no frame ({frame.source}): {frame.reason}"]
+    required = [str(n) for n in cfg.get("frame_check", "required_landmarks")]
+    by_name = {c.name: c for c in checks}
+    for name in required:
+        c = by_name.get(name)
+        if c is None:
+            problems.append(f"landmark {name!r} was not checked")
+        elif not c.found or c.residual_units is None:
+            problems.append(f"landmark {name!r} not located ({c.reason})")
+        elif not c.within_tolerance:
+            problems.append(
+                f"landmark {name!r} is {c.residual_units:.3f} anchor units "
+                f"({c.residual_px:.0f}px) from where the frame predicts it, "
+                f"tolerance {c.tolerance_units:.3f}"
+            )
+    return not problems, problems

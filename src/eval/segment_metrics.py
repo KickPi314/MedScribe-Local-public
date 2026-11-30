@@ -78,6 +78,11 @@ class PageSegmentProxy:
     anchor_span_px: float | None = None
     frame_scale: float | None = None
     anchor_y_residual_px: float | None = None
+    # How the frame was decided (src/segment/pipeline.py resolve_frame):
+    # phase1_verified / recovered / phase1_degraded / refused / unverified_kept,
+    # and the deskew angle the rotation recovery re-ran Phase 1 with, if it ran.
+    frame_outcome: str | None = None
+    recovery_angle_deg: float | None = None
     anchor_scores: dict[str, float | None] = field(default_factory=dict)
     anchor_peak_ratios: dict[str, float | None] = field(default_factory=dict)
     anchor_found: dict[str, bool] = field(default_factory=dict)
@@ -155,6 +160,11 @@ def compute_segment_proxy(res: SegmentResult, cfg) -> PageSegmentProxy:
         )
         m.frame_scale = res.frame.scale
         m.anchor_y_residual_px = res.frame.anchor_y_residual_px
+    m.frame_outcome = res.frame_resolution.get("outcome")
+    for a in res.frame_resolution.get("attempts") or []:
+        srch = a.get("rotation_search") or {}
+        if a.get("path") == "rotation_recovery" and srch.get("angle_deg") is not None:
+            m.recovery_angle_deg = srch["angle_deg"]
 
     worst = None
     for c in res.checks:
