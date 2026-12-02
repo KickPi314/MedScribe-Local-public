@@ -119,22 +119,36 @@ Windows PowerShell:
 
 ```powershell
 git clone https://github.com/KickPi314/MedScribe-Local-public.git
+```
+```powershell
 cd MedScribe-Local-public
+```
+```powershell
 py -3 -m venv .venv
+```
+```powershell
 .venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+```powershell
 .venv\Scripts\python.exe -m src.tui --demo
 ```
-
 macOS / Linux:
 
 ```bash
 git clone https://github.com/KickPi314/MedScribe-Local-public.git
+```
+```bash
 cd MedScribe-Local-public
+```
+```bash
 python3 -m venv .venv
+```
+```bash
 .venv/bin/python -m pip install -r requirements.txt
+```
+```bash
 .venv/bin/python -m src.tui --demo
 ```
-
 On Windows, use `.venv\Scripts\python.exe` as written, not a bare `python`, which can be a different interpreter without the dependencies.
 
 The demo opens a terminal UI on six synthetic pages, built in a temporary folder that's deleted when you quit. Every name, ID and value is a placeholder like "Synthetic Patient One". Keys: `Enter` opens a page, `v` shows the raw model replies, `e` runs the eval, `r` opens the run screen, `Esc` goes back, and `q` quits.
