@@ -19,7 +19,7 @@ from ..preprocess.config import (
     apply_cli_overrides,
     load_config,
 )
-from ..preprocess.ingest import discover_inputs, iter_pages
+from ..preprocess.ingest import MissingInputError, discover_inputs, iter_pages
 from ..preprocess.pipeline import _write_png, run_pipeline
 from .anchors import (
     deskewed_source_gray,
@@ -437,6 +437,9 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
+    except MissingInputError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     except ConfigError as exc:
         print(f"config error: {exc}", file=sys.stderr)
         return 2

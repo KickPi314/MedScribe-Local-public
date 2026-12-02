@@ -16,7 +16,7 @@ from pathlib import Path
 import cv2
 
 from .config import DEFAULT_CONFIG_PATH, ConfigError, apply_cli_overrides, load_config
-from .ingest import discover_inputs, iter_pages
+from .ingest import MissingInputError, discover_inputs, iter_pages
 from .pipeline import DEFAULT_DUMP_ROOT, dump_dir_for, run_pipeline, _write_png
 
 
@@ -156,6 +156,9 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
+    except MissingInputError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     except ConfigError as exc:
         print(f"config error: {exc}", file=sys.stderr)
         return 2

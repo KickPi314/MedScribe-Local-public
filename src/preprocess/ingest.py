@@ -225,13 +225,24 @@ def iter_pages(path: str | Path, cfg) -> Iterator[PageImage]:
         )
 
 
+class MissingInputError(FileNotFoundError):
+    """An input path that doesn't exist. Its message says what to do instead."""
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(
+            f"input not found: {path}. This repository ships no scans (they are "
+            f"patient data), so put your own PDFs or images there first. To look "
+            f"at the terminal UI without scans, run: python -m src.tui --demo")
+        self.path = path
+
+
 def discover_inputs(root: str | Path) -> list[Path]:
     """All supported files under ``root`` (or ``[root]`` if it is a file)."""
     r = Path(root)
     if r.is_file():
         return [r]
     if not r.is_dir():
-        raise FileNotFoundError(r)
+        raise MissingInputError(r)
     out = [
         f
         for f in sorted(r.rglob("*"))

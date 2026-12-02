@@ -105,187 +105,39 @@ The build follows the phases in [`medscribe-local-spec.md`](medscribe-local-spec
 | 2 | Region segmentation from a config-driven template | Done |
 | 3 | Single-region VLM extraction (vitals), measured against ground truth | Done |
 | 4 | Remaining regions and two-pass agreement | Done |
-| – | Terminal UI over phases 1-4 | Done (see [below](#how-do-i-use-the-terminal-ui)) |
+| – | Terminal UI over phases 1-4 | Done (try it with `--demo`, [below](#how-do-i-try-it)) |
 | 5 | Formulary, validation and flagging | To be implemented; waiting on the clinic's drug list |
 | 6 | Review UI | To be implemented |
 | 7 | Export and audit log | To be implemented |
 | 8 | Packaging and setup documentation | To be implemented |
 
-## How do I install it?
+## How do I try it?
 
-### What you'll need
-
-- **Python 3.11 or newer.** Config files are parsed with the standard-library `tomllib`.
-- **Ollama**, installed from [ollama.com](https://ollama.com).
-- **The model**, pulled once (this is the only step that needs the network):
-
-  ```powershell
-  ollama pull qwen3-vl:4b
-  ```
-
-- **Optional: an NVIDIA GPU.** Ollama uses it automatically if it's there. Everything also runs on CPU, just more slowly.
-
-### 1. Clone the repository
-
-```powershell
-git clone https://github.com/KickPi314/medscribe-local-public.git
-cd medscribe-local-public
-```
-
-### 2. Create a virtual environment and install the dependencies
+You need Python 3.11 or newer. You don't need scans, Ollama or a GPU: the demo runs on made-up data.
 
 Windows PowerShell:
 
 ```powershell
+git clone https://github.com/KickPi314/MedScribe-Local-public.git
+cd MedScribe-Local-public
 py -3 -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe -m src.tui --demo
 ```
 
 macOS / Linux:
 
 ```bash
+git clone https://github.com/KickPi314/MedScribe-Local-public.git
+cd MedScribe-Local-public
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m src.tui --demo
 ```
 
-The dependencies are NumPy, OpenCV and PyMuPDF, plus Textual for the [terminal UI](#how-do-i-use-the-terminal-ui). To run the tests, which need no scans and no Ollama:
+On Windows, use `.venv\Scripts\python.exe` as written, not a bare `python`, which can be a different interpreter without the dependencies.
 
-```powershell
-.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-.venv\Scripts\python.exe -m pytest
-```
-
-Two tests run the real segment stage, so they're skipped until you've made the letterhead templates in step 4.
-
-Heads up for Windows: a bare `python` can resolve to the Microsoft Store stub instead of a real interpreter. Call the venv's interpreter directly (`.venv\Scripts\python.exe`) for every command below. On macOS/Linux, use `.venv/bin/python` wherever these instructions show `.venv\Scripts\python.exe`.
-
-### 3. Add input scans and ground truth
-
-Scans and ground truth aren't in the repository (see [Patient data](#what-about-patient-data)). You supply them locally:
-
-| Folder | Contents |
-|---|---|
-| `samples/` | Input scans, PDF or image, one page per visit |
-| `data/fixtures/` | Ground-truth fixtures, one JSON file per page, named `<page_id>.json` |
-
-A `page_id` is a hash of the page's content, so it carries no patient information. The fixture format, including every field and its type, is documented in [`src/eval/fixtures.py`](src/eval/fixtures.py). To create empty fixtures for your scans:
-
-```powershell
-.venv\Scripts\python.exe -m src.eval init-fixtures samples
-```
-
-This writes one fixture per page with every field empty and `ground_truth_status` set to `"empty"`. Fill in the fields from the original slips and set the status to `"complete"`. The harness only scores against complete fixtures, so it never compares empty ground truth with empty output. Use `--overwrite` to regenerate existing fixtures.
-
-Fill these in carefully. Several of my fields first scored near zero because the ground truth was wrong, not the model. If a field scores suspiciously low, check the label before blaming the model.
-
-The extraction and eval commands find their pages from `data/fixtures/`, so fixtures need to exist before step 7.
-
-### 4. Make the letterhead templates
-
-The segmenter anchors every page on crops of the printed letterhead, and this copy doesn't ship them, because they identify the clinic. Set `[templates].source_page_id` in `config/segment.toml` to the `page_id` of your scan with the crispest letterhead (the fixture filenames from step 3), then:
-
-```powershell
-.venv\Scripts\python.exe -m src.segment make-templates samples
-```
-
-Look at the generated PNGs in `config/templates/` by eye: they should contain printed letterhead only, no handwriting. The template boxes and all the region boxes in `config/segment.toml` were measured on one clinic's letterhead, so slips from anywhere else also need their boxes re-measured.
-
-### 5. Check that Ollama is running
-
-```powershell
-curl.exe http://127.0.0.1:11434/api/version
-```
-
-(On macOS/Linux, plain `curl`.) If this fails, start Ollama with `ollama serve`, or launch the desktop app. Then confirm the model and inputs from MedScribe's side:
-
-```powershell
-.venv\Scripts\python.exe -m src.extract probe
-```
-
-### 6. Preprocess and segment
-
-```powershell
-# Optional: inspect preprocessing; writes each stage's image to data/dumps/<page_id>/
-.venv\Scripts\python.exe -m src.preprocess run samples --dump-intermediates
-
-# Check letterhead anchoring confidence per page
-.venv\Scripts\python.exe -m src.segment anchors samples
-
-# Crop the regions and prescription lines into data/segments/<page_id>/ (needed by extraction)
-.venv\Scripts\python.exe -m src.segment run samples --dump-crops
-```
-
-### 7. Extract and evaluate
-
-```powershell
-# Read every region through both prompts and show the two passes side by side
-.venv\Scripts\python.exe -m src.extract regions
-
-# Score all regions: exact match, character error rate, two-pass agreement, timing
-.venv\Scripts\python.exe -m src.eval extract
-
-# Score the vitals region only
-.venv\Scripts\python.exe -m src.eval vitals
-```
-
-Model replies are cached under `data/out/extract_cache/`, so repeat runs read from the cache and finish almost instantly. The eval commands still need Ollama to be reachable, though. Useful flags:
-
-- `--region NAME` limits `src.extract regions` or `src.eval extract` to one region (for example `--region prescription_line`).
-- `--page-id PAGE_ID` limits `src.extract regions` or `src.extract vitals` to one page.
-- `--show-raw` prints the raw model replies.
-- `--set-extract 'model.name="other-model:tag"'` scores a different Ollama model with `src.eval` (or `--set` with `src.extract`), so you can compare models without editing config.
-- `--refresh` ignores the cache and re-runs inference. A full `src.eval extract --refresh` is 162 model calls.
-
-Every command has `--help`.
-
-### Before you `--refresh`
-
-- **Check the Ollama version.** As above, an Ollama update changed the readings even with fixed sampling settings, and the cache key doesn't include the Ollama version. Check `ollama --version` before running anything with `--refresh`, and note it next to any results you record. On a deployment machine, turning off the app's update check also keeps Ollama itself from contacting the internet.
-- **Keep `OLLAMA_HOST` on loopback.** Leave it unset or set it to `127.0.0.1`. Never `0.0.0.0`, which would expose the model server to the local network.
-
-## How do I use the terminal UI?
-
-There's also a keyboard-driven terminal UI over the same pipeline. It doesn't compute anything on its own: every number on screen comes from the stages above and from `src.eval`. To launch it:
-
-```powershell
-# Every page under samples/
-.venv\Scripts\python.exe -m src.tui
-
-# Or specific files or folders
-.venv\Scripts\python.exe -m src.tui path\to\scans
-```
-
-This repo doesn't ship any scans, fixtures, cache or letterhead templates, because the real ones contain patient data. To see the screens anyway, run `.venv\Scripts\python.exe -m src.tui --demo`. It builds six made-up pages, with synthetic crops, cached replies and two ground-truth fixtures, in a fresh temporary folder, opens the UI on them, and deletes the folder when you quit. You don't need scans or Ollama for it. Every name, ID and value in it is a placeholder like "Synthetic Patient One" or "SYNTH-A", and the header says `DEMO · synthetic data`. Segmentation (`2`) and inference (`X`) are switched off in demo mode, and the run screen says why if you press them.
-
-It's built on Textual, which `requirements.txt` installs. `--theme dark` switches to a dark theme, and `--help` lists the rest of the options. It isn't the Phase 6 review UI: it doesn't show the image crops, and you can't correct anything in it.
-
-### What's on each screen?
-
-| Screen | What it shows | Keys |
-|---|---|---|
-| Pages | Every input page with its `page_id`, whether it has a ground-truth fixture, what each stage has produced, and how many passes are cached, agree, differ or were withheld | `Enter` open, `r` run stages, `e` eval, `s` rescan, `q` quit |
-| Page | One page, region by region: both passes, each field's parse status, and why a value was withheld. `Tab` moves between the region list and the fields | `v` raw model replies, `n`/`p` next/previous page, `r` run stages, `e` eval, `Esc` back |
-| Run | Runs preprocessing, segmentation or extraction for that one page and logs what happened | `1` preprocess, `2` segment, `3` extract (from the cache), `a` all three, `X` infer what's missing, `c` cancel, `Esc` back |
-| Eval | The tables `src.eval vitals` and `src.eval extract` print, plus their full report | `1` vitals, `2` regions, `3` report, `r` re-run, `Esc` back |
-
-`Ctrl+Q` quits from anywhere.
-
-A page that can't be extracted says why instead of showing an empty table. If segmentation couldn't anchor a page to the letterhead, you'll see the frame kind (for example `rejected` or `unanchored`) and the reason, and nothing is extracted from that page, because `[inputs].require_manifest_geometry_ok` in `config/extract.toml` refuses crops with bad geometry. A page with no ground-truth fixture is marked `no fixture`. You can still browse it, but the eval doesn't score it.
-
-### Does it contact Ollama?
-
-Only when you ask it to. By default it replays the extraction cache and opens no network connection at all. The eval screen runs the eval commands in cache-only mode too, so a cache miss fails loudly instead of quietly running inference.
-
-The one exception is `X` on the run screen. It first works out which passes for that page are missing from the cache. Then it asks Ollama for its version and shows it to you, since an update can change readings (see above), and it sends requests only after you confirm with `y`. It sends only the missing passes, never re-sends a cached one, and never refreshes the cache.
-
-### How do I run the tests?
-
-```powershell
-.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-.venv\Scripts\python.exe -m pytest
-```
-
-The tests run the TUI headlessly on synthetic data they generate in a temporary folder. Every test fails if it opens anything under `samples/` or `data/`, and the network tests check that nothing reaches Ollama unless you confirm it.
+The demo opens a terminal UI on six synthetic pages, built in a temporary folder that's deleted when you quit. Every name, ID and value is a placeholder like "Synthetic Patient One". Keys: `Enter` opens a page, `v` shows the raw model replies, `e` runs the eval, `r` opens the run screen, `Esc` goes back, and `q` quits.
 
 ## What about patient data?
 

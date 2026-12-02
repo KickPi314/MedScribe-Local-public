@@ -28,7 +28,7 @@ from ..preprocess.config import (
     apply_cli_overrides,
     load_config,
 )
-from ..preprocess.ingest import discover_inputs, iter_pages, page_id_for
+from ..preprocess.ingest import MissingInputError, discover_inputs, iter_pages, page_id_for
 from ..preprocess.pipeline import dump_dir_for, run_pipeline
 from .fixtures import (
     FixtureError,
@@ -1872,6 +1872,9 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
+    except MissingInputError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     except (ConfigError, FixtureError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

@@ -19,9 +19,11 @@ plus a muted grey for "nothing here". Chrome is neutral grey.
 
 from __future__ import annotations
 
+import sys
 import threading
 import time
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Callable
 
 from rich.text import Text
@@ -159,6 +161,20 @@ def fill_table(app: App, table: DataTable, cols: list[tuple[str, bool]],
 
 def _now() -> str:
     return datetime.now().strftime("%H:%M:%S")
+
+
+def _python_cmd() -> str:
+    """The interpreter running this UI, as the user would type it here.
+
+    A bare ``python`` can be a different interpreter without the project's
+    packages (on Windows, often the Store stub), so name this one instead:
+    relative to the current folder when it lives under it (``.venv\\...``).
+    """
+    exe = Path(sys.executable)
+    try:
+        return str(exe.relative_to(Path.cwd()))
+    except ValueError:
+        return f'"{exe}"' if " " in str(exe) else str(exe)
 
 
 def post(app: App, fn: Callable[..., Any], *args: Any) -> bool:
@@ -344,9 +360,19 @@ class PagesScreen(Screen):
             ])
             if app.pages:
                 lines.append(V.corpus_summary(app.pages, app.gt, app.replays))
-        if not app.pages and app.scan_done:
-            lines.append([("no supported input files (PDF/JPG/PNG/BMP/TIFF/WEBP) under "
-                           + ", ".join(rel(p) for p in app.ws.inputs), V.ROLE_WITHHELD)])
+        empty = not app.pages and app.scan_done
+        if empty:
+            where = ", ".join(rel(p) for p in app.ws.inputs)
+            lines.append([("No scans found under " + where + ". ", V.ROLE_WITHHELD),
+                          ("This repository ships none, because the real slips are "
+                           "patient data.", V.PLAIN)])
+            if not app.demo:
+                lines.append([("To see the UI working: press q, then run  ", V.PLAIN),
+                              (f"{_python_cmd()} -m src.tui --demo", V.ROLE_STRONG)])
+                lines.append([("To use your own slips: put PDFs or images in "
+                               + where + " and press s to rescan.", V.PLAIN)])
+            # The missing-folder and missing-fixtures notes only repeat the above.
+            return self.query_one("#pages-status", Static).update(lines_text(app, lines))
         for p in app.page_problems + ([app.gt_problem] if app.gt_problem else []):
             lines.append([("! ", V.ROLE_DIFF), (p, V.PLAIN)])
         self.query_one("#pages-status", Static).update(lines_text(app, lines))
