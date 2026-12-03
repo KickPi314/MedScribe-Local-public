@@ -41,5 +41,6 @@ pymupdf>=1.24
 # confined to `if __name__ == "__main__"` scripts that regenerate its lexer
 # tables, and markdown-it-py/mdurl use urllib.parse for string handling only.
 textual>=8.2
-# textual-image (+ Pillow): slip images in the TUI; local rendering only, no network code.
+# textual-image (+ Pillow): slip images in the TUI; local rendering only, no network
+# code. 0.14 needs Python 3.12+, so the TUI does too (the pipeline alone runs on 3.11).
 textual-image>=0.14.4,<0.15

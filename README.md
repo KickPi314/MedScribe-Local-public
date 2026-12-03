@@ -113,7 +113,7 @@ The build follows the phases in [`medscribe-local-spec.md`](medscribe-local-spec
 
 ## How do I try it?
 
-You need Python 3.11 or newer. You don't need scans, Ollama or a GPU: the demo brings its own pages and cached replies.
+You need Python 3.12 or newer. You don't need scans, Ollama or a GPU: the demo brings its own pages and cached replies.
 
 Windows PowerShell:
 
