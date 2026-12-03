@@ -1,0 +1,33 @@
+{
+  "cache_schema_version": 1,
+  "key": {
+    "image_hash": "631c19c4030ecbc1fdcccd663996cc795a95aba187cf1a47b6b19dc06296e90e",
+    "hash_algorithm": "sha256",
+    "region": "diagnosis_line",
+    "model": "qwen3-vl:4b",
+    "prompt_version": "diagnosis-v2"
+  },
+  "page_id": "cdb8496ddcdb_p0",
+  "region_key": "diagnosis",
+  "prompt_name": "diagnosis_v2",
+  "line_index": null,
+  "crop_path": "segments/cdb8496ddcdb_p0/diagnosis_line.png",
+  "crop_shape_hw": [
+    881,
+    1211
+  ],
+  "raw_response": "{\n  \"clinical_notes\": \"At present Clinical Impressive\",\n  \"diagnosis\": null\n}",
+  "raw_response_field": "response",
+  "model_meta": {
+    "model": "qwen3-vl:4b",
+    "done_reason": "stop",
+    "total_duration": 427161300,
+    "load_duration": 9418600,
+    "prompt_eval_count": 1315,
+    "prompt_eval_duration": 68462000,
+    "eval_count": 22,
+    "eval_duration": 297466000
+  },
+  "warnings": [],
+  "prompt_text_sha256_prefix": "2ac860a658f01f40"
+}

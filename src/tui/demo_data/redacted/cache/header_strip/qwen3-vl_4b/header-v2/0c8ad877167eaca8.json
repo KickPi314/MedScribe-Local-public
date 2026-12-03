@@ -1,0 +1,36 @@
+{
+  "cache_schema_version": 1,
+  "key": {
+    "image_hash": "0c8ad877167eaca8f5c8152222cdd7f51d556ba6785a47cb65cffc44ac8124f7",
+    "hash_algorithm": "sha256",
+    "region": "header_strip",
+    "model": "qwen3-vl:4b",
+    "prompt_version": "header-v2"
+  },
+  "page_id": "cdb8496ddcdb_p0",
+  "region_key": "header",
+  "prompt_name": "header_v2",
+  "line_index": null,
+  "crop_path": "segments/cdb8496ddcdb_p0/header_strip.png",
+  "crop_shape_hw": [
+    140,
+    1231
+  ],
+  "raw_response": "{\n  \"patient_id\": null,\n  \"patient_name\": null\n}",
+  "raw_response_field": "response",
+  "model_meta": {
+    "model": "qwen3-vl:4b",
+    "done_reason": "stop",
+    "total_duration": 643676400,
+    "load_duration": 8336400,
+    "prompt_eval_count": 1313,
+    "prompt_eval_duration": 76220000,
+    "eval_count": 38,
+    "eval_duration": 522640999
+  },
+  "warnings": [
+    "withheld for the demo: this field is blacked out on the redacted slip, so both passes are stored as reading nothing (null). This is a placeholder, not a model reply."
+  ],
+  "prompt_text_sha256_prefix": "f4a781ae4a4ca02d",
+  "withheld_placeholder": true
+}

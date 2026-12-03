@@ -1,0 +1,33 @@
+{
+  "cache_schema_version": 1,
+  "key": {
+    "image_hash": "92fb1624e2a3c7c964bac909d0b49d58c83bf4d6dd58ac3d9afdf13cd490f5c0",
+    "hash_algorithm": "sha256",
+    "region": "prescription_block",
+    "model": "qwen3-vl:4b",
+    "prompt_version": "prescription-line-v1"
+  },
+  "page_id": "cdb8496ddcdb_p0",
+  "region_key": "prescription_line",
+  "prompt_name": "prescription_line_v1",
+  "line_index": 4,
+  "crop_path": "segments/cdb8496ddcdb_p0/prescription_block_line_4.png",
+  "crop_shape_hw": [
+    105,
+    1672
+  ],
+  "raw_response": "{\n  \"form\": \"syrup\",\n  \"product\": \"P-2-0\",\n  \"dose\": \"2-0\",\n  \"frequency\": \"x\"\n}",
+  "raw_response_field": "response",
+  "model_meta": {
+    "model": "qwen3-vl:4b",
+    "done_reason": "stop",
+    "total_duration": 1499541500,
+    "load_duration": 8271500,
+    "prompt_eval_count": 1507,
+    "prompt_eval_duration": 820739000,
+    "eval_count": 40,
+    "eval_duration": 550726000
+  },
+  "warnings": [],
+  "prompt_text_sha256_prefix": "53d905e8d20db7b4"
+}

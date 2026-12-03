@@ -29,7 +29,11 @@ NETWORK POSTURE (spec section 1.1). By default the TUI opens no socket at all:
 * ``--refresh`` and every refresh-style option are never passed, anywhere;
 * Textual's devtools client (the only socket code in Textual, and only when
   ``TEXTUAL=devtools`` and the separate ``textual-dev`` package are both
-  present) is disabled when the app is constructed.
+  present) is disabled when the app is constructed;
+* slip images are drawn by ``textual-image`` (Pillow decodes, the terminal
+  draws; no network code). ``o`` hands a file inside the workspace to the
+  OS's default image viewer (``os.startfile`` / ``open`` / ``xdg-open``) --
+  a local file path, never a URL. See ``images.py``.
 
 The one exception is an explicit, confirmed action on the run screen that
 infers the passes missing from the cache. It first calls Ollama's
@@ -49,20 +53,24 @@ Pages without a ground-truth fixture are listed and browsable like any other
 and marked "no fixture"; the eval scores fixture pages only.
 
 NOT HERE, deliberately: formulary matching, flagging and the field state
-machine (phase 5), the real review UI with image crops (phase 6), export and
+machine (phase 5), the real review UI (phase 6; the page screen's crop and
+full-page views here are a prototype of its image side), export and
 the audit log (phase 7), packaging (phase 8). No passes' disagreement is
 resolved and no value is picked or corrected; both readings are shown.
 
 DEMO MODE (``python -m src.tui --demo``, built by ``demo.py``) runs the same
-screens over a synthetic workspace in a fresh temporary directory, removed on
-exit: made-up scans, Phase 2 manifests and crops, cached replies and fixtures,
-from the same generators the tests use. The header says so; segmentation (no
+screens over a demo workspace in a fresh temporary directory, removed on
+exit: first two real slips with their identifiers blacked out (shared with
+consent; shipped in ``demo_data/redacted/``, header and date withheld), then
+made-up scans, Phase 2 manifests and crops, cached replies and fixtures, from
+the same generators the tests use. The header says so; segmentation (no
 letterhead templates are shipped) and the inference action are refused.
 
 PHI: the screens show patient data at runtime (that is their purpose), but
 this package writes nothing patient-derived outside ``data/out/`` (the
-derived eval config and the eval metrics JSON go to ``data/out/tui/``) and
-keeps no log file.
+derived eval config and the eval metrics JSON go to ``data/out/tui/``, and
+``o`` on the full-page view writes the page with its boxes to
+``data/out/tui/page_views/`` before opening it) and keeps no log file.
 """
 
-__all__ = ["app", "demo", "views", "workspace"]
+__all__ = ["app", "demo", "images", "views", "workspace"]

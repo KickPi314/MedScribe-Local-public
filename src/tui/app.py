@@ -35,6 +35,7 @@ from textual.screen import ModalScreen, Screen
 from textual.theme import Theme
 from textual.widgets import DataTable, Footer, Log, Static, TabbedContent, TabPane
 
+from . import images as IMG
 from . import views as V
 from .demo import INFER_UNAVAILABLE as DEMO_INFER_UNAVAILABLE
 from .demo import SEGMENT_UNAVAILABLE as DEMO_SEGMENT_UNAVAILABLE
@@ -49,6 +50,7 @@ from .workspace import (
     Workspace,
     crop_label,
     discover_pages,
+    load_page_image,
     ollama_version,
     plan_inference,
     read_dump_status,
@@ -205,7 +207,7 @@ class TopBar(Static):
         app: MedScribeTUI = self.app  # type: ignore[assignment]
         spans: V.Line = [("MedScribe Local", V.PLAIN)]
         if app.demo:
-            spans.append(("  ·  DEMO · synthetic data", V.ROLE_STRONG))
+            spans.append(("  ·  DEMO · redacted + synthetic data", V.ROLE_STRONG))
         spans += [(f"  ·  {self.where}", V.PLAIN), (f"  ·  model {app.ws.model}", V.ROLE_DIM)]
         if app.inferring:
             spans.append(("  ·  INFERENCE: sending to Ollama", V.ROLE_DIFF))
@@ -305,9 +307,11 @@ class PagesScreen(Screen):
         if app.demo:
             lines.insert(0, [
                 ("DEMO ", V.ROLE_STRONG),
-                ("synthetic pages, crops, cached replies and fixtures generated in a "
-                 "temporary directory (removed on exit); no real slip, patient or "
-                 "reading. Segmentation and inference are off in demo mode.", V.ROLE_DIM)])
+                ("the first two pages are real slips with the patient's and clinic's "
+                 "identifiers blacked out, shared with consent; their header and date "
+                 "are withheld (not read). The rest are synthetic. All built in a "
+                 "temporary directory (removed on exit). Segmentation and inference "
+                 "are off in demo mode.", V.ROLE_DIM)])
         if ws.fixtures_disagree():
             lines.append([("! ", V.ROLE_DIFF),
                           (f"[fixtures].dir in {rel(ws.eval_config_path)} is "
@@ -463,9 +467,64 @@ class PagesScreen(Screen):
 # ---------------------------------------------------------------------------
 
 
+class ImagePane(Vertical):
+    """One image fitted into a box of cells, under a one-line caption.
+
+    The image is handed over already resized to exactly the cells it gets
+    (see :func:`images.to_rgb_for_cells`), so the renderer -- Sixel, Kitty or
+    half-blocks -- never rescales it. With no renderer, only the caption
+    shows, and it names the file instead.
+    """
+
+    def __init__(self, support: IMG.ImageSupport, id: str) -> None:
+        super().__init__(id=id, classes="imagepane")
+        self.support = support
+
+    def compose(self) -> ComposeResult:
+        yield Static("", markup=False, classes="imgcap")
+        if self.support.available:
+            yield self.support.widget(None, classes="img")
+
+    def caption(self, text: Text) -> None:
+        self.query_one(".imgcap", Static).update(text)
+
+    def put(self, pil: Any, cols: int = 0, rows: int = 0, indent: int = 1) -> None:
+        if not self.support.available:
+            return
+        w = self.query_one(".img")
+        if pil is None or cols <= 0 or rows <= 0:
+            w.image = None
+            w.display = False
+            return
+        w.styles.width, w.styles.height = cols, rows
+        w.styles.margin = (0, 0, 0, max(0, indent))
+        w.image = pil
+        w.display = True
+
+
+#: Decoded crops, by path and mtime: moving the cursor back and forth does
+#: not decode the same PNG again.
+_DECODED: dict[tuple[str, int], Any] = {}
+
+
+def decoded(path: Path) -> Any:
+    try:
+        key = (str(path), path.stat().st_mtime_ns)
+    except OSError:
+        return None
+    if key not in _DECODED:
+        if len(_DECODED) > 64:
+            _DECODED.clear()
+        _DECODED[key] = IMG.read_image(path)
+    return _DECODED[key]
+
+
 class PageScreen(Screen):
     BINDINGS = [
         Binding("escape", "back", "back"),
+        Binding("i", "toggle_image", "crop image"),
+        Binding("f", "full_page", "full page"),
+        Binding("o", "open_image", "open in viewer"),
         Binding("v", "toggle_raw", "raw replies"),
         Binding("n", "step(1)", "next page"),
         Binding("p", "step(-1)", "prev page"),
@@ -473,6 +532,13 @@ class PageScreen(Screen):
         Binding("e", "eval", "eval"),
         Binding("q", "app.quit", "quit", show=False),
     ]
+
+    #: The crop pane takes at most this share of the right-hand column's
+    #: height (above the fields) or width (beside them).
+    IMAGE_SHARE_TOP = 0.42
+    IMAGE_SHARE_SIDE = 0.5
+    #: Narrower than this beside the fields, the crop goes above them instead.
+    MIN_SIDE_COLS = 24
 
     def __init__(self, page_id: str) -> None:
         super().__init__()
@@ -483,21 +549,30 @@ class PageScreen(Screen):
         self._crop = None
         self._region = None
         self._field: str | None = None
+        #: where the crop pane is now: "top", "side" or "" (hidden)
+        self.image_place = ""
 
     def compose(self) -> ComposeResult:
+        support = self.app.images
         yield TopBar(f"page {self.page_id}")
         yield Static("", markup=False, id="page-head")
         with Horizontal(id="page-body"):
             yield DataTable(id="regions", cursor_type="row")
             with Vertical(id="page-right"):
                 yield Static("", markup=False, id="region-head")
-                yield DataTable(id="fields", cursor_type="row")
-                with VerticalScroll(id="detail-box"):
-                    yield Static("", markup=False, id="detail")
+                yield ImagePane(support, id="crop-top")
+                with Horizontal(id="page-lower"):
+                    with Vertical(id="page-fields"):
+                        yield DataTable(id="fields", cursor_type="row")
+                        with VerticalScroll(id="detail-box"):
+                            yield Static("", markup=False, id="detail")
+                    yield ImagePane(support, id="crop-side")
         yield DraftBar()
         yield Footer(show_command_palette=False)
 
     def on_mount(self) -> None:
+        for pane in self.query(ImagePane):
+            pane.display = False
         self._load()
 
     def on_screen_resume(self) -> None:
@@ -505,8 +580,95 @@ class PageScreen(Screen):
             self._load()
         self.query_one(TopBar).refresh_bar()
 
+    def on_resize(self) -> None:
+        self.call_after_refresh(self._update_image)
+
     def _page(self) -> PageRef | None:
         return next((p for p in self.app.pages if p.page_id == self.page_id), None)
+
+    # -- the crop pane ---------------------------------------------------
+    def _crop_caption(self, crop: Any, img: Any) -> Text:
+        spans: V.Line = [("crop  ", V.ROLE_DIM), (V.region_label(crop), V.PLAIN)]
+        if img is not None:
+            spans.append((f"  {img.shape[1]}x{img.shape[0]}px", V.ROLE_DIM))
+        spans.append(("  ·  o opens it", V.ROLE_DIM))
+        return lines_text(self.app, [spans])
+
+    def _update_image(self) -> None:
+        """Show the selected crop beside (or above) its fields, or hide it."""
+        if not self.is_mounted:
+            return
+        top = self.query_one("#crop-top", ImagePane)
+        side = self.query_one("#crop-side", ImagePane)
+        support: IMG.ImageSupport = self.app.images
+        if not self.app.show_crop_image:
+            top.display = side.display = False
+            self.image_place = ""
+            return
+        crop = self._crop
+        path = crop.crop_path if crop is not None else None
+        img = decoded(path) if path is not None and crop.crop_exists else None
+        if img is None or not support.available:
+            # One line instead of a picture: what is missing, and where.
+            if crop is None:
+                spans: V.Line = [("crop  ", V.ROLE_DIM), ("no crop for this region", V.ROLE_DIM)]
+            elif path is None or not crop.crop_exists:
+                spans = [("crop  ", V.ROLE_DIM), (V.region_label(crop), V.PLAIN),
+                         ("  no crop file", V.ROLE_WITHHELD),
+                         (f"  {rel(path)}" if path is not None else "", V.ROLE_DIM)]
+            elif img is None:
+                spans = [("crop  ", V.ROLE_DIM), (rel(path), V.PLAIN),
+                         ("  could not be decoded", V.ROLE_WITHHELD)]
+            else:
+                spans = [("crop  ", V.ROLE_DIM), (rel(path), V.PLAIN),
+                         (f"  {img.shape[1]}x{img.shape[0]}px", V.ROLE_DIM),
+                         (f"  ·  {support.note}  ·  o opens it", V.ROLE_DIM)]
+            side.display = False
+            top.display = True
+            top.styles.height = 1
+            top.caption(lines_text(self.app, [spans]))
+            top.put(None)
+            self.image_place = "top"
+            return
+
+        right = self.query_one("#page-right").content_size
+        if right.width <= 0 or right.height <= 0:
+            self.call_after_refresh(self._update_image)
+            return
+        ih, iw = img.shape[:2]
+        ppc = support.px_per_cell
+        avail_h = right.height - 1  # the region head
+        # Above the fields: full width, a share of the height.
+        top_fit = IMG.fit_cells(iw, ih, right.width - 2,
+                                max(3, int(avail_h * self.IMAGE_SHARE_TOP) - 1), ppc)
+        # Beside them: what the fields table leaves of the width (it is never
+        # pushed into a horizontal scroll), at most a share, full height.
+        fields_w = self.query_one("#fields", DataTable).virtual_size.width + 2
+        side_cols = min(right.width - fields_w, int(right.width * self.IMAGE_SHARE_SIDE)) - 3
+        side_fit = (IMG.fit_cells(iw, ih, side_cols, avail_h - 1, ppc)
+                    if side_cols >= self.MIN_SIDE_COLS else (0, 0))
+        place = "top" if top_fit[0] * top_fit[1] >= side_fit[0] * side_fit[1] else "side"
+        cols, rows = top_fit if place == "top" else side_fit
+        pane, other = (top, side) if place == "top" else (side, top)
+        other.display = False
+        other.put(None)
+        pane.display = True
+        if place == "top":
+            pane.styles.height = rows + 1
+            pane.styles.width = "1fr"
+        else:
+            pane.styles.width = max(cols, self.MIN_SIDE_COLS) + 3
+            pane.styles.height = "1fr"
+        pane.caption(self._crop_caption(crop, img))
+        pane.put(IMG.to_rgb_for_cells(img, cols, rows, ppc), cols, rows)
+        self.image_place = place
+
+    def _selected_box(self) -> str | None:
+        if self._crop is not None:
+            return IMG.box_key(self._crop.segment_region, self._crop.line_index)
+        if self._region is not None:
+            return self._region.segment_region
+        return None
 
     def _load(self) -> None:
         replay = self.app.replays.get(self.page_id)
@@ -579,6 +741,9 @@ class PageScreen(Screen):
             return
         self._region, self._crop = rv, crop
         self.query_one("#region-head", Static).update(lines_text(app, [V.region_head(rv, crop)]))
+        # After the fields table is refilled and laid out: its width decides
+        # whether the crop fits beside it.
+        self.call_after_refresh(self._update_image)
         fields = self.query_one("#fields", DataTable)
         if crop is None:
             fill_table(app, fields, V.FIELD_COLUMNS, [])
@@ -609,6 +774,28 @@ class PageScreen(Screen):
         if self._crop is not None and self._field is not None:
             self._show_field(self._field)
 
+    def action_toggle_image(self) -> None:
+        self.app.show_crop_image = not self.app.show_crop_image
+        self._update_image()
+
+    def action_full_page(self) -> None:
+        if self.replay is None:
+            return
+        labels: dict[str, str] = {}
+        for rv in self.replay.regions:
+            for crop in rv.crops:
+                labels[IMG.box_key(crop.segment_region, crop.line_index)] = V.region_label(crop)
+            labels.setdefault(rv.segment_region, "rx" if rv.per_line else rv.region)
+        self.app.push_screen(FullPageScreen(self.page_id, self._selected_box(), labels))
+
+    def action_open_image(self) -> None:
+        crop = self._crop
+        if crop is None or crop.crop_path is None:
+            self.app.notify("no crop for this region", severity="warning")
+            return
+        ok, msg = IMG.open_in_viewer(self.app.ws, crop.crop_path)
+        self.app.notify(msg, severity="information" if ok else "warning")
+
     def action_step(self, delta: int) -> None:
         pages = self.app.pages
         ids = [p.page_id for p in pages]
@@ -622,6 +809,160 @@ class PageScreen(Screen):
 
     def action_eval(self) -> None:
         self.app.push_screen(EvalScreen())
+
+
+# ---------------------------------------------------------------------------
+# one page, the whole image
+# ---------------------------------------------------------------------------
+
+BOX_COLUMNS = [("region", False), ("x0,y0", True), ("w x h", True)]
+
+
+class FullPageScreen(Screen):
+    """The page image with Phase 2's boxes outlined; the highlighted row's box
+    is drawn thicker. Boxes are drawn only on an image proven to be the one
+    the crops were cut from (see :func:`images.load_full_page`)."""
+
+    BINDINGS = [
+        Binding("escape", "back", "back"),
+        Binding("o", "open_image", "open in viewer"),
+        Binding("q", "app.quit", "quit", show=False),
+    ]
+
+    def __init__(self, page_id: str, selected: str | None,
+                 labels: dict[str, str] | None = None) -> None:
+        super().__init__()
+        self.page_id = page_id
+        self.selected = selected
+        self.labels = labels or {}
+        self.full: IMG.FullPage | None = None
+        self._keys: list[str] = []
+        self._has_lines = False
+
+    def compose(self) -> ComposeResult:
+        yield TopBar(f"page {self.page_id} · full page")
+        yield Static("", markup=False, id="fp-head")
+        with Horizontal(id="fp-body"):
+            yield ImagePane(self.app.images, id="fp-image")
+            with Vertical(id="fp-side"):
+                yield DataTable(id="fp-boxes", cursor_type="row")
+                yield Static("", markup=False, id="fp-note")
+        yield DraftBar()
+        yield Footer(show_command_palette=False)
+
+    def on_mount(self) -> None:
+        self.query_one("#fp-head", Static).update(lines_text(
+            self.app, [[(f"loading the page image{V.ELLIPSIS}", V.ROLE_DIM)]]))
+        self._load_worker()
+
+    @work(thread=True, exclusive=True, group="full-page")
+    def _load_worker(self) -> None:
+        app = self.app
+        page = next((p for p in app.pages if p.page_id == self.page_id), None)
+        if page is None:
+            fp = IMG.FullPage(page_id=self.page_id, note="this page is not in the page list")
+        else:
+            seg_dir = Path(app.ws.segments_root) / self.page_id
+            fp = IMG.load_full_page(app.ws, page, seg_dir, load_page_image)
+        post(app, self._loaded, fp)
+
+    def _loaded(self, fp: IMG.FullPage) -> None:
+        self.full = fp
+        app = self.app
+        head: V.Line = [(fp.what or "no image", V.PLAIN)]
+        if fp.path is not None:
+            head.append((f"  {rel(fp.path)}", V.ROLE_DIM))
+        if fp.image is not None:
+            head.append((f"  {fp.image.shape[1]}x{fp.image.shape[0]}px", V.ROLE_DIM))
+        note_role = V.ROLE_DIM if fp.boxes_drawn else V.ROLE_WITHHELD
+        lines = [head, [(fp.note, note_role)]]
+        self.query_one("#fp-head", Static).update(lines_text(app, lines))
+
+        table = self.query_one("#fp-boxes", DataTable)
+        boxes = fp.geometry.boxes if (fp.geometry is not None and fp.boxes_drawn) else []
+        self._keys = [b.key for b in boxes]
+        self._has_lines = any(b.line for b in boxes)
+        rows = [[V.text(self.labels.get(b.key, b.key)), V.text(f"{b.x0},{b.y0}"),
+                 V.text(f"{b.w}x{b.h}")] for b in boxes]
+        for r in rows:
+            for i in (1, 2):
+                r[i] = V.Cell(r[i].text, V.ROLE_DIM, True)
+        fill_table(app, table, BOX_COLUMNS, rows, self._keys)
+        if self.selected in self._keys:
+            table.move_cursor(row=self._keys.index(self.selected))
+        elif self._keys:
+            self.selected = self._keys[0]
+        table.focus()
+        self.call_after_refresh(self._draw)
+
+    @on(DataTable.RowHighlighted, "#fp-boxes")
+    def _box_moved(self, event: DataTable.RowHighlighted) -> None:
+        if (event.cursor_row == event.data_table.cursor_row
+                and event.row_key.value in self._keys and event.row_key.value != self.selected):
+            self.selected = event.row_key.value
+            self._draw()
+
+    def on_resize(self) -> None:
+        self.call_after_refresh(self._draw)
+
+    def _draw(self) -> None:
+        fp = self.full
+        if fp is None or not self.is_mounted:
+            return
+        pane = self.query_one("#fp-image", ImagePane)
+        support: IMG.ImageSupport = self.app.images
+        label = self.labels.get(self.selected or "", self.selected or "")
+        cap: V.Line = [("page  ", V.ROLE_DIM), (self.page_id, V.PLAIN)]
+        if fp.boxes_drawn and self.selected:
+            cap += [("  ·  highlighted ", V.ROLE_DIM), (label, V.PLAIN)]
+        if fp.image is None or not support.available:
+            where = rel(fp.path) if fp.path is not None else "-"
+            why = "no image" if fp.image is None else support.note
+            cap += [(f"  ·  {why}  ·  {where}  ·  o opens it", V.ROLE_DIM)]
+            pane.caption(lines_text(self.app, [cap]))
+            pane.put(None)
+            return
+        box = pane.content_size
+        if box.width <= 0 or box.height <= 1:
+            self.call_after_refresh(self._draw)
+            return
+        h, w = fp.image.shape[:2]
+        cols, rows = IMG.fit_cells(w, h, box.width - 2, box.height - 1, support.px_per_cell)
+        pane.caption(lines_text(self.app, [cap]))
+        lines_drawn = IMG.draws_all_lines(rows, support.px_per_cell)
+        note: V.Line = []
+        if fp.boxes_drawn:
+            note = [("outlines: regions in blue", V.ROLE_DIM)]
+            if self._has_lines:
+                note.append((", prescription lines in light blue" if lines_drawn else
+                             "; at this resolution only the selected prescription "
+                             "line is outlined", V.ROLE_DIM))
+            note.append(("; magenta marks the selected row. o opens the page with "
+                         "its boxes in the system viewer", V.ROLE_DIM))
+        self.query_one("#fp-note", Static).update(lines_text(self.app, [note] if note else []))
+        pane.put(IMG.render_full_page(fp, cols, rows, support.px_per_cell, self.selected),
+                 cols, rows, indent=1 + (box.width - 2 - cols) // 2)
+
+    def action_back(self) -> None:
+        self.app.pop_screen()
+
+    def action_open_image(self) -> None:
+        fp = self.full
+        if fp is None or fp.image is None:
+            self.app.notify("no page image to open", severity="warning")
+            return
+        path = fp.path
+        if fp.boxes_drawn or path is None:
+            # The boxes exist only on screen; write them out where the TUI
+            # writes its own output, then open that file.
+            path = Path(self.app.ws.out_dir) / "page_views" / f"{self.page_id}_regions.png"
+            try:
+                IMG.write_png(path, IMG.full_resolution_overlay(fp, self.selected))
+            except OSError as exc:
+                self.app.notify(f"could not write {path.name}: {exc}", severity="warning")
+                return
+        ok, msg = IMG.open_in_viewer(self.app.ws, path)
+        self.app.notify(msg, severity="information" if ok else "warning")
 
 
 # ---------------------------------------------------------------------------
@@ -686,7 +1027,7 @@ class RunScreen(Screen):
         ]
         if app.demo:
             head.append([("DEMO       ", V.ROLE_STRONG),
-                         ("1 and 3 run for real on the synthetic page; 2 (segment) and X "
+                         ("1 and 3 run for real on the demo page; 2 (segment) and X "
                           "(infer) are off: no letterhead templates are shipped and the "
                           "demo never contacts Ollama", V.ROLE_DIM)])
         self.query_one("#run-head", Static).update(lines_text(app, head))
@@ -1188,11 +1529,23 @@ Screen { background: $background; color: $foreground; }
 #pages { height: 1fr; }
 #pages-status { height: auto; max-height: 8; padding: 0 1; }
 #page-body { height: 1fr; }
-#regions { width: 60; height: 1fr; }
+#regions { width: auto; max-width: 60; height: 1fr; }
 #page-right { width: 1fr; height: 1fr; }
 #region-head { height: 1; padding: 0 1; }
+#page-lower { height: 1fr; }
+#page-fields { width: 1fr; height: 1fr; }
 #fields { height: auto; max-height: 14; }
 #detail-box { height: 1fr; border-top: solid $panel; }
+.imagepane { height: auto; }
+.imgcap { height: 1; padding: 0 1; }
+.img { margin: 0 0 0 1; }
+#crop-side { width: 40; height: 1fr; border-left: solid $panel; }
+#fp-head { height: auto; padding: 0 1; }
+#fp-body { height: 1fr; }
+#fp-image { width: 1fr; height: 1fr; }
+#fp-side { width: 40; height: 1fr; border-left: solid $panel; }
+#fp-boxes { height: auto; max-height: 70%; }
+#fp-note { height: auto; padding: 1 1 0 1; }
 #detail { padding: 0 1; }
 #stages { height: auto; }
 #run-progress { height: 1; padding: 0 1; }
@@ -1222,15 +1575,23 @@ class MedScribeTUI(App[None]):
     ENABLE_COMMAND_PALETTE = False
     BINDINGS = [Binding("ctrl+q", "quit", "quit", show=False)]
 
-    def __init__(self, ws: Workspace, theme: str = "light", demo: bool = False) -> None:
+    def __init__(self, ws: Workspace, theme: str = "light", demo: bool = False,
+                 images: IMG.ImageSupport | None = None) -> None:
         super().__init__()
+        #: How slip images are drawn. ``__main__`` asks the terminal (before
+        #: the app takes it over); without that, half-blocks, which need no
+        #: terminal query and are what a headless test renders.
+        self.images = images if images is not None else IMG.init_images("halfcell")
+        #: ``i`` on the page screen; kept across pages. On by default: with no
+        #: renderer the pane is one line naming the crop file.
+        self.show_crop_image = True
         # Textual's only socket code is its devtools client, created above when
         # TEXTUAL=devtools is set and the separate textual-dev package is
         # installed. Drop it unconditionally so it can never connect.
         self.devtools = None
         self._devtools_redirector = None
         self.ws = ws
-        #: ``python -m src.tui --demo``: synthetic workspace, marked as such on
+        #: ``python -m src.tui --demo``: demo workspace, marked as such on
         #: every screen; segmentation and the inference action are refused.
         self.demo = bool(demo)
         self._theme_name = THEMES.get(theme, LIGHT).name

@@ -1,0 +1,33 @@
+{
+  "cache_schema_version": 1,
+  "key": {
+    "image_hash": "b5bc70688173d9fa0912a109b8f5efbd6523ed1c48edf4b82b96050853f15d2c",
+    "hash_algorithm": "sha256",
+    "region": "investigations_margin",
+    "model": "qwen3-vl:4b",
+    "prompt_version": "investigations-v2"
+  },
+  "page_id": "1e25430735aa_p0",
+  "region_key": "investigations",
+  "prompt_name": "investigations_v2",
+  "line_index": null,
+  "crop_path": "segments/1e25430735aa_p0/investigations_margin.png",
+  "crop_shape_hw": [
+    515,
+    476
+  ],
+  "raw_response": "{\"investigations\": [\"CBC\", \"SGP\", \"C.P.P\", \"S.Pen\", \"U\", \"C\"] }",
+  "raw_response_field": "response",
+  "model_meta": {
+    "model": "qwen3-vl:4b",
+    "done_reason": "stop",
+    "total_duration": 550406600,
+    "load_duration": 6523700,
+    "prompt_eval_count": 1263,
+    "prompt_eval_duration": 62448000,
+    "eval_count": 30,
+    "eval_duration": 452980000
+  },
+  "warnings": [],
+  "prompt_text_sha256_prefix": "b47eaddf60ebf9fa"
+}

@@ -1,0 +1,33 @@
+{
+  "cache_schema_version": 1,
+  "key": {
+    "image_hash": "2f166017453e82045ea2f2b28edeb392d66f49030e06cc3edb0493bd8402dc1a",
+    "hash_algorithm": "sha256",
+    "region": "complaints_block",
+    "model": "qwen3-vl:4b",
+    "prompt_version": "complaints-v1r2"
+  },
+  "page_id": "1e25430735aa_p0",
+  "region_key": "complaints",
+  "prompt_name": "complaints_v1",
+  "line_index": null,
+  "crop_path": "segments/1e25430735aa_p0/complaints_block.png",
+  "crop_shape_hw": [
+    496,
+    1131
+  ],
+  "raw_response": "{\"complaints\": [{\"text\": \"Painly Nise\", \"duration\": 6, \"duration_unit\": \"days\"}, {\"text\": \"Cough\", \"duration\": 6, \"duration_unit\": \"days\"}, {\"text\": \"fever\", \"duration\": 6, \"duration_unit\": \"days\"}, {\"text\": \"Pharyngit\", \"duration\": null, \"duration_unit\": null}]}",
+  "raw_response_field": "response",
+  "model_meta": {
+    "model": "qwen3-vl:4b",
+    "done_reason": "stop",
+    "total_duration": 2300569000,
+    "load_duration": 8199700,
+    "prompt_eval_count": 1500,
+    "prompt_eval_duration": 788791000,
+    "eval_count": 90,
+    "eval_duration": 1244042000
+  },
+  "warnings": [],
+  "prompt_text_sha256_prefix": "1de8aa9eeb4a2a0c"
+}

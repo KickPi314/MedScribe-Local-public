@@ -1,0 +1,33 @@
+{
+  "cache_schema_version": 1,
+  "key": {
+    "image_hash": "54f6cd399ed534490e573891868efbb7d22467ae4eb6ce29417b7496b3a246a9",
+    "hash_algorithm": "sha256",
+    "region": "vitals_column",
+    "model": "qwen3-vl:4b",
+    "prompt_version": "vitals-v1"
+  },
+  "page_id": "1e25430735aa_p0",
+  "region_key": "vitals",
+  "prompt_name": "vitals_v1",
+  "line_index": null,
+  "crop_path": "segments/1e25430735aa_p0/vitals_column.png",
+  "crop_shape_hw": [
+    498,
+    420
+  ],
+  "raw_response": "{\n  \"wt_kg\": 14.150,\n  \"temp_f\": 99.5,\n  \"spo2_pct\": 99,\n  \"hr\": 138,\n  \"mac_cm\": null,\n  \"abd_cm\": null\n}",
+  "raw_response_field": "response",
+  "model_meta": {
+    "model": "qwen3-vl:4b",
+    "done_reason": "stop",
+    "total_duration": 1704931800,
+    "load_duration": 11864100,
+    "prompt_eval_count": 1363,
+    "prompt_eval_duration": 700525000,
+    "eval_count": 61,
+    "eval_duration": 829841000
+  },
+  "warnings": [],
+  "prompt_text_sha256_prefix": "d437618b27949af7"
+}

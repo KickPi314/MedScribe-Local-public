@@ -1,0 +1,33 @@
+{
+  "cache_schema_version": 1,
+  "key": {
+    "image_hash": "c70af0c69d3102fcd3420d759b73277f8940d6b1c525083b8bb6be77cfb35462",
+    "hash_algorithm": "sha256",
+    "region": "prescription_block",
+    "model": "qwen3-vl:4b",
+    "prompt_version": "prescription-line-v1"
+  },
+  "page_id": "cdb8496ddcdb_p0",
+  "region_key": "prescription_line",
+  "prompt_name": "prescription_line_v1",
+  "line_index": 3,
+  "crop_path": "segments/cdb8496ddcdb_p0/prescription_block_line_3.png",
+  "crop_shape_hw": [
+    179,
+    1672
+  ],
+  "raw_response": "{\n  \"form\": \"syrup\",\n  \"product\": \"pulvus\",\n  \"dose\": \"1\",\n  \"frequency\": \"c.i.\"\n}",
+  "raw_response_field": "response",
+  "model_meta": {
+    "model": "qwen3-vl:4b",
+    "done_reason": "stop",
+    "total_duration": 1455491100,
+    "load_duration": 9095400,
+    "prompt_eval_count": 1433,
+    "prompt_eval_duration": 808132000,
+    "eval_count": 38,
+    "eval_duration": 522960000
+  },
+  "warnings": [],
+  "prompt_text_sha256_prefix": "53d905e8d20db7b4"
+}

@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "page_id": "1e25430735aa_p0",
+  "source_path": "scans/1e25430735aa.png",
+  "page_index": 0,
+  "ground_truth_status": "complete",
+  "fields": {
+    "patient_id": "RED-0002",
+    "patient_name": "Redacted Patient B",
+    "date": "2000-01-01",
+    "vitals": {
+      "wt_kg": 14.18,
+      "temp_f": 99.5,
+      "spo2_pct": 99,
+      "hr": 138,
+      "mac_cm": null,
+      "abd_cm": null
+    },
+    "complaints": [
+      {
+        "text": "RUNNY NOSE",
+        "duration": 2,
+        "duration_unit": "days"
+      },
+      {
+        "text": "COUGHING",
+        "duration": 2,
+        "duration_unit": "days"
+      },
+      {
+        "text": "FEVER",
+        "duration": 2,
+        "duration_unit": "days"
+      }
+    ],
+    "diagnosis": "PHARYNGITIS",
+    "clinical_notes": null,
+    "investigations": [],
+    "prescriptions": [
+      {
+        "form": "Sy.",
+        "product": "REX-D",
+        "dose": "2.5ML",
+        "frequency": "BD",
+        "gujarati_marginalia_crop": null
+      },
+      {
+        "form": "Sy.",
+        "product": "AZEE 200MG",
+        "dose": "3.75ML",
+        "frequency": "OD",
+        "gujarati_marginalia_crop": null
+      },
+      {
+        "form": "Sy.",
+        "product": "FOLISPORE DS",
+        "dose": "5ML",
+        "frequency": "BD",
+        "gujarati_marginalia_crop": null
+      },
+      {
+        "form": "Sy.",
+        "product": "FEVOSATE 250",
+        "dose": "3.75ML",
+        "frequency": "SOS 6 HOURLY",
+        "gujarati_marginalia_crop": null
+      },
+      {
+        "form": "Sy.",
+        "product": "AMBRODIL-S",
+        "dose": "2.5ML",
+        "frequency": "TDS",
+        "gujarati_marginalia_crop": null
+      }
+    ]
+  },
+  "notes": "PLACEHOLDER header values: patient_id, patient_name and date are synthetic placeholders, not readings; the header strip and date row are redacted with solid boxes on this page, and the cached header/date replies are withheld (both passes read null), so the demo never shows these fields as read. Clinical fields (vitals, complaints, diagnosis, clinical_notes, investigations, prescriptions) are the real ground truth for this slip, transcribed by the treating doctor."
+}

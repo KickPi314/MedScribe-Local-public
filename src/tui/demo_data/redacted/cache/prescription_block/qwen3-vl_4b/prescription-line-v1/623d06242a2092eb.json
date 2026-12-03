@@ -1,0 +1,33 @@
+{
+  "cache_schema_version": 1,
+  "key": {
+    "image_hash": "623d06242a2092eb4b499be101a6dbfeae0463943b0f900bc9c14cf733fd9071",
+    "hash_algorithm": "sha256",
+    "region": "prescription_block",
+    "model": "qwen3-vl:4b",
+    "prompt_version": "prescription-line-v1"
+  },
+  "page_id": "cdb8496ddcdb_p0",
+  "region_key": "prescription_line",
+  "prompt_name": "prescription_line_v1",
+  "line_index": 1,
+  "crop_path": "segments/cdb8496ddcdb_p0/prescription_block_line_1.png",
+  "crop_shape_hw": [
+    157,
+    1672
+  ],
+  "raw_response": "{\n  \"form\": \"syrup\",\n  \"product\": \"Imprin\",\n  \"dose\": \"1\",\n  \"frequency\": \"x\"\n}",
+  "raw_response_field": "response",
+  "model_meta": {
+    "model": "qwen3-vl:4b",
+    "done_reason": "stop",
+    "total_duration": 1406578300,
+    "load_duration": 8247300,
+    "prompt_eval_count": 1405,
+    "prompt_eval_duration": 780407000,
+    "eval_count": 36,
+    "eval_duration": 494494000
+  },
+  "warnings": [],
+  "prompt_text_sha256_prefix": "53d905e8d20db7b4"
+}

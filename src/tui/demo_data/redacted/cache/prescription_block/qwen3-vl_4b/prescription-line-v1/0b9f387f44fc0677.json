@@ -1,0 +1,33 @@
+{
+  "cache_schema_version": 1,
+  "key": {
+    "image_hash": "0b9f387f44fc06771a537d6835ec186654afbe5d3c06b0edea3ea97ee39d7d7f",
+    "hash_algorithm": "sha256",
+    "region": "prescription_block",
+    "model": "qwen3-vl:4b",
+    "prompt_version": "prescription-line-v1"
+  },
+  "page_id": "1e25430735aa_p0",
+  "region_key": "prescription_line",
+  "prompt_name": "prescription_line_v1",
+  "line_index": 1,
+  "crop_path": "segments/1e25430735aa_p0/prescription_block_line_1.png",
+  "crop_shape_hw": [
+    46,
+    1561
+  ],
+  "raw_response": "{\n  \"form\": \"syrup\",\n  \"product\": \"Acetazolamide\",\n  \"dose\": \"12.5 mg\",\n  \"frequency\": \"t.i.d.\"\n}",
+  "raw_response_field": "response",
+  "model_meta": {
+    "model": "qwen3-vl:4b",
+    "done_reason": "stop",
+    "total_duration": 1494262400,
+    "load_duration": 6573000,
+    "prompt_eval_count": 1477,
+    "prompt_eval_duration": 782847000,
+    "eval_count": 44,
+    "eval_duration": 596674000
+  },
+  "warnings": [],
+  "prompt_text_sha256_prefix": "53d905e8d20db7b4"
+}

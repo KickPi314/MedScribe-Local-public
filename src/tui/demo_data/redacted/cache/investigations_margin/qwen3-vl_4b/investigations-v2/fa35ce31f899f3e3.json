@@ -1,0 +1,35 @@
+{
+  "cache_schema_version": 1,
+  "key": {
+    "image_hash": "fa35ce31f899f3e30a7fb002f67ab930e400bbdc0dd3ea4dbdbab289645a4a91",
+    "hash_algorithm": "sha256",
+    "region": "investigations_margin",
+    "model": "qwen3-vl:4b",
+    "prompt_version": "investigations-v2"
+  },
+  "page_id": "cdb8496ddcdb_p0",
+  "region_key": "investigations",
+  "prompt_name": "investigations_v2",
+  "line_index": null,
+  "crop_path": "segments/cdb8496ddcdb_p0/investigations_margin.png",
+  "crop_shape_hw": [
+    550,
+    511
+  ],
+  "raw_response": "{\n  \"investigations\": []\n}",
+  "raw_response_field": "thinking",
+  "model_meta": {
+    "model": "qwen3-vl:4b",
+    "done_reason": "stop",
+    "total_duration": 715068700,
+    "load_duration": 379102200,
+    "prompt_eval_count": 1259,
+    "prompt_eval_duration": 121406000,
+    "eval_count": 10,
+    "eval_duration": 174911000
+  },
+  "warnings": [
+    "reply payload came from the 'thinking' field, not 'response' (which was empty). See [model].response_fields in the extract config -- this is a known Ollama/qwen3-vl behaviour, recorded rather than hidden."
+  ],
+  "prompt_text_sha256_prefix": "b47eaddf60ebf9fa"
+}

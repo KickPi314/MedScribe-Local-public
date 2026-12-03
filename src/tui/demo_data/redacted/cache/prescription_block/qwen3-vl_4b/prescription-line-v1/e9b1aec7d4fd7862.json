@@ -1,0 +1,33 @@
+{
+  "cache_schema_version": 1,
+  "key": {
+    "image_hash": "e9b1aec7d4fd7862c4aec574191cbbc0a1eb54d777f04a41f69c09d90769d7bc",
+    "hash_algorithm": "sha256",
+    "region": "prescription_block",
+    "model": "qwen3-vl:4b",
+    "prompt_version": "prescription-line-v1"
+  },
+  "page_id": "1e25430735aa_p0",
+  "region_key": "prescription_line",
+  "prompt_name": "prescription_line_v1",
+  "line_index": 0,
+  "crop_path": "segments/1e25430735aa_p0/prescription_block_line_0.png",
+  "crop_shape_hw": [
+    114,
+    1561
+  ],
+  "raw_response": "{\n  \"form\": \"syrup\",\n  \"product\": \"C13C\",\n  \"dose\": \"1\",\n  \"frequency\": \"x\"\n}",
+  "raw_response_field": "response",
+  "model_meta": {
+    "model": "qwen3-vl:4b",
+    "done_reason": "stop",
+    "total_duration": 1363053500,
+    "load_duration": 6386600,
+    "prompt_eval_count": 1426,
+    "prompt_eval_duration": 750147000,
+    "eval_count": 37,
+    "eval_duration": 495278000
+  },
+  "warnings": [],
+  "prompt_text_sha256_prefix": "53d905e8d20db7b4"
+}

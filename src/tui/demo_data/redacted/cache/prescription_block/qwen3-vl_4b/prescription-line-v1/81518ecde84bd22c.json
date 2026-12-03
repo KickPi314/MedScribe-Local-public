@@ -1,0 +1,33 @@
+{
+  "cache_schema_version": 1,
+  "key": {
+    "image_hash": "81518ecde84bd22cb5c1be56d1ddd87ed553fbafffceaadc3233a52b8d57261d",
+    "hash_algorithm": "sha256",
+    "region": "prescription_block",
+    "model": "qwen3-vl:4b",
+    "prompt_version": "prescription-line-v1"
+  },
+  "page_id": "1e25430735aa_p0",
+  "region_key": "prescription_line",
+  "prompt_name": "prescription_line_v1",
+  "line_index": 3,
+  "crop_path": "segments/1e25430735aa_p0/prescription_block_line_3.png",
+  "crop_shape_hw": [
+    148,
+    1561
+  ],
+  "raw_response": "{\n  \"form\": \"syrup\",\n  \"product\": \"Azacitidine\",\n  \"dose\": \"3.9 mL\",\n  \"frequency\": \"q.d.\"\n}",
+  "raw_response_field": "response",
+  "model_meta": {
+    "model": "qwen3-vl:4b",
+    "done_reason": "stop",
+    "total_duration": 1468408900,
+    "load_duration": 10702200,
+    "prompt_eval_count": 1395,
+    "prompt_eval_duration": 766425000,
+    "eval_count": 41,
+    "eval_duration": 555417000
+  },
+  "warnings": [],
+  "prompt_text_sha256_prefix": "53d905e8d20db7b4"
+}

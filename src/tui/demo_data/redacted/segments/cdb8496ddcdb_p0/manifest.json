@@ -1,0 +1,343 @@
+{
+  "schema_version": 1,
+  "phase": 2,
+  "stage": "region_segmentation",
+  "page_id": "cdb8496ddcdb_p0",
+  "source_page_index": 0,
+  "source_shape_hw": [
+    2498,
+    1803
+  ],
+  "crop_source_stage": "binarize",
+  "frame": {
+    "ok": true,
+    "source": "two_anchor",
+    "reason": null,
+    "origin_x": 93.0,
+    "origin_y": 188.0,
+    "span_px": 1001.0,
+    "scale": 0.91,
+    "anchor_y_residual_px": -11.7,
+    "anchors_used": [
+      "logo",
+      "registration_block"
+    ]
+  },
+  "frame_check": [
+    {
+      "name": "vitals_labels",
+      "found": true,
+      "reason": null,
+      "score": 0.4524,
+      "peak_ratio": 2.536,
+      "measured_x": 1334,
+      "measured_y": 397,
+      "predicted_x": 1327.0,
+      "predicted_y": 405.5,
+      "residual_x_px": 7.0,
+      "residual_y_px": -8.5,
+      "residual_px": 11.0,
+      "residual_units": 0.011,
+      "tolerance_units": 0.03,
+      "within_tolerance": true
+    },
+    {
+      "name": "footer_block",
+      "found": true,
+      "reason": null,
+      "score": 0.5259,
+      "peak_ratio": 4.826,
+      "measured_x": 310,
+      "measured_y": 2245,
+      "predicted_x": 265.9,
+      "predicted_y": 2207.3,
+      "residual_x_px": 44.1,
+      "residual_y_px": 37.7,
+      "residual_px": 58.0,
+      "residual_units": 0.0579,
+      "tolerance_units": 0.16,
+      "within_tolerance": true
+    }
+  ],
+  "regions": [
+    {
+      "name": "header_strip",
+      "enabled": true,
+      "box_units": [
+        -0.03,
+        1.2,
+        0.13,
+        0.27
+      ],
+      "box_px": [
+        63,
+        1294,
+        318,
+        458
+      ],
+      "shape_hw": [
+        140,
+        1231
+      ],
+      "geometry_ok": true,
+      "clamped": true,
+      "notes": [
+        "box ran off the page and lost 0.1% of its requested area to the page edge"
+      ],
+      "dump": "header_strip.png"
+    },
+    {
+      "name": "date_row",
+      "enabled": true,
+      "box_units": [
+        1.19,
+        1.64,
+        0.148,
+        0.272
+      ],
+      "box_px": [
+        1284,
+        1735,
+        336,
+        460
+      ],
+      "shape_hw": [
+        124,
+        451
+      ],
+      "geometry_ok": true,
+      "clamped": false,
+      "notes": [],
+      "dump": "date_row.png"
+    },
+    {
+      "name": "vitals_column",
+      "enabled": true,
+      "box_units": [
+        1.19,
+        1.64,
+        0.267,
+        0.8
+      ],
+      "box_px": [
+        1284,
+        1735,
+        455,
+        989
+      ],
+      "shape_hw": [
+        534,
+        451
+      ],
+      "geometry_ok": true,
+      "clamped": false,
+      "notes": [],
+      "dump": "vitals_column.png"
+    },
+    {
+      "name": "complaints_block",
+      "enabled": true,
+      "box_units": [
+        -0.03,
+        1.18,
+        0.21,
+        0.74
+      ],
+      "box_px": [
+        63,
+        1274,
+        398,
+        929
+      ],
+      "shape_hw": [
+        531,
+        1211
+      ],
+      "geometry_ok": true,
+      "clamped": false,
+      "notes": [],
+      "dump": "complaints_block.png"
+    },
+    {
+      "name": "diagnosis_line",
+      "enabled": true,
+      "box_units": [
+        -0.03,
+        1.18,
+        0.3,
+        1.18
+      ],
+      "box_px": [
+        63,
+        1274,
+        488,
+        1369
+      ],
+      "shape_hw": [
+        881,
+        1211
+      ],
+      "geometry_ok": true,
+      "clamped": false,
+      "notes": [],
+      "dump": "diagnosis_line.png"
+    },
+    {
+      "name": "investigations_margin",
+      "enabled": true,
+      "box_units": [
+        1.13,
+        1.64,
+        0.55,
+        1.1
+      ],
+      "box_px": [
+        1224,
+        1735,
+        739,
+        1289
+      ],
+      "shape_hw": [
+        550,
+        511
+      ],
+      "geometry_ok": true,
+      "clamped": false,
+      "notes": [],
+      "dump": "investigations_margin.png"
+    },
+    {
+      "name": "prescription_block",
+      "enabled": true,
+      "box_units": [
+        -0.03,
+        1.64,
+        0.58,
+        2.0429
+      ],
+      "box_px": [
+        63,
+        1735,
+        769,
+        2233
+      ],
+      "shape_hw": [
+        1464,
+        1672
+      ],
+      "geometry_ok": true,
+      "clamped": false,
+      "notes": [
+        "bottom pulled up to the measured 'footer_block' position (2.043 anchor units) instead of the configured 2.12"
+      ],
+      "dump": "prescription_block.png"
+    }
+  ],
+  "prescription_lines": {
+    "info": {
+      "row_ink_threshold": 0.01,
+      "min_gap_px": 12,
+      "min_line_height_px": 30,
+      "pad_px": 4,
+      "block_height_px": 1464,
+      "profile_x_units": [
+        0.4,
+        1.1
+      ],
+      "profile_cols": [
+        430,
+        1131
+      ],
+      "split_ok": true,
+      "gutters_found": 6,
+      "bands_before_filter": 6,
+      "lines": 5
+    },
+    "bands": [
+      {
+        "index": 0,
+        "y0": 0,
+        "y1": 391,
+        "ink_mean": 0.05408,
+        "height_px": 391
+      },
+      {
+        "index": 1,
+        "y0": 410,
+        "y1": 567,
+        "ink_mean": 0.05811,
+        "height_px": 157
+      },
+      {
+        "index": 2,
+        "y0": 683,
+        "y1": 1121,
+        "ink_mean": 0.03929,
+        "height_px": 438
+      },
+      {
+        "index": 3,
+        "y0": 1142,
+        "y1": 1321,
+        "ink_mean": 0.04598,
+        "height_px": 179
+      },
+      {
+        "index": 4,
+        "y0": 1351,
+        "y1": 1456,
+        "ink_mean": 0.05875,
+        "height_px": 105
+      }
+    ],
+    "dumps": [
+      "prescription_block_line_0.png",
+      "prescription_block_line_1.png",
+      "prescription_block_line_2.png",
+      "prescription_block_line_3.png",
+      "prescription_block_line_4.png"
+    ]
+  },
+  "warnings": [],
+  "redaction": {
+    "note": "crops re-cut from the redacted page with the original geometry",
+    "boxes_label_x0_y0_x1_y1_px": [
+      [
+        "letterhead_top",
+        0,
+        0,
+        1803,
+        322
+      ],
+      [
+        "patient_id_name_row",
+        0,
+        322,
+        1040,
+        440
+      ],
+      [
+        "registration_no_and_date",
+        980,
+        322,
+        1803,
+        478
+      ],
+      [
+        "footer_contact_block",
+        0,
+        2236,
+        1803,
+        2498
+      ],
+      [
+        "footer_left_decoration",
+        0,
+        2200,
+        250,
+        2236
+      ]
+    ],
+    "fill": "solid black (0)"
+  }
+}

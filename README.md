@@ -6,7 +6,7 @@ MedScribe Local reads a pediatrician's handwritten prescription slips and turns 
 
 **Where it's at:** the extraction pipeline and the eval harness work, and there's a terminal UI over them. Matching drug names against the clinic's drug list, a review UI and export are still to be implemented. This is also only one of the two stages we're working on. The other is a Gujarati-to-English speech-to-text transcriber, which is still in its early-early stages and isn't in this repo.
 
-> Quick note: this is the public copy of a private working repo, scrubbed before I put it up. Patient scans, ground truth, model outputs, my build notes and the clinic's letterhead aren't here. Identifying details in comments and prompt examples (patient names and IDs, real visit dates, the doctor's name and registration numbers) were swapped for placeholders. Every number below was measured in the private repo on real slips.
+> Quick note: this is the public copy of a private working repo, scrubbed before I put it up. Patient scans, ground truth, model outputs, my build notes and the clinic's letterhead aren't here, apart from two slips in the demo with the patient's and clinic's details blacked out, shared with the doctor's consent. Identifying details in comments and prompt examples (patient names and IDs, real visit dates, the doctor's name and registration numbers) were swapped for placeholders. Every number below was measured in the private repo on real slips.
 
 ## What does it do?
 
@@ -91,7 +91,7 @@ config/preprocess.toml   preprocessing steps and parameters
 config/segment.toml      anchor templates and region boxes (in letterhead-anchored units)
 config/extract.toml      model, Ollama host (loopback only), prompts, sampling, field rules
 config/eval.toml         fixture location and scoring rules
-tests/                   unit and headless TUI tests on synthetic data (no scans, no Ollama)
+tests/                   unit and headless TUI tests on the demo data (no scans, no Ollama)
 medscribe-local-spec.md  requirements and architecture
 ```
 
@@ -113,7 +113,7 @@ The build follows the phases in [`medscribe-local-spec.md`](medscribe-local-spec
 
 ## How do I try it?
 
-You need Python 3.11 or newer. You don't need scans, Ollama or a GPU: the demo runs on made-up data.
+You need Python 3.11 or newer. You don't need scans, Ollama or a GPU: the demo brings its own pages and cached replies.
 
 Windows PowerShell:
 
@@ -151,7 +151,9 @@ python3 -m venv .venv
 ```
 On Windows, use `.venv\Scripts\python.exe` as written, not a bare `python`, which can be a different interpreter without the dependencies.
 
-The demo opens a terminal UI on six synthetic pages, built in a temporary folder that's deleted when you quit. Every name, ID and value is a placeholder like "Synthetic Patient One". Keys: `Enter` opens a page, `v` shows the raw model replies, `e` runs the eval, `r` opens the run screen, `Esc` goes back, and `q` quits.
+The demo opens a terminal UI on eight pages, built in a temporary folder that's deleted when you quit. The first two are real slips with the patient's and clinic's details blacked out, shared with the doctor's consent, and the rest are made up, with placeholders like "Synthetic Patient One" for every name, ID and value. Keys: `Enter` opens a page, `i` / `f` / `o` show the slip crop beside its fields, the full page with its region boxes, or open either in your image viewer, `v` shows the raw model replies, `e` runs the eval, `r` opens the run screen, `Esc` goes back, and `q` quits.
+
+The slip images show inline in terminals that can draw images: Windows Terminal 1.22 or newer, iTerm2, kitty, WezTerm and other Sixel terminals. Elsewhere (the macOS Terminal app, VS Code's terminal) the screen says so, and `o` opens the image in your image viewer instead.
 
 ## What about patient data?
 
@@ -163,7 +165,7 @@ Real scans and everything made from them are patient data and stay on the clinic
 - `data/segments/`: region and line crops
 - `data/out/`: model replies, the extraction cache, per-page results and metrics
 
-`config/templates/` is gitignored in this copy too. The private repo's history is not part of this copy, and the tests here use synthetic data only: the test setup fails any test that opens a file under `samples/` or `data/`.
+`config/templates/` is gitignored in this copy too. The private repo's history is not part of this copy, and the tests here use only the demo data (synthetic pages plus the two redacted slips): the test setup fails any test that opens a file under `samples/` or `data/`.
 
 ## How is it evaluated?
 

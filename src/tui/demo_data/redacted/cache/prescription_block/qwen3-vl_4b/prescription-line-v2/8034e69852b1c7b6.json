@@ -1,0 +1,33 @@
+{
+  "cache_schema_version": 1,
+  "key": {
+    "image_hash": "8034e69852b1c7b6f16433681f1feed078a65561fd72a2779a5aae2b562997d2",
+    "hash_algorithm": "sha256",
+    "region": "prescription_block",
+    "model": "qwen3-vl:4b",
+    "prompt_version": "prescription-line-v2"
+  },
+  "page_id": "1e25430735aa_p0",
+  "region_key": "prescription_line",
+  "prompt_name": "prescription_line_v2",
+  "line_index": 6,
+  "crop_path": "segments/1e25430735aa_p0/prescription_block_line_6.png",
+  "crop_shape_hw": [
+    152,
+    1561
+  ],
+  "raw_response": "{\n  \"product\": \"Ambucal\",\n  \"dose\": \"2.5ml x 2\",\n  \"frequency\": \"q.d.\",\n  \"form\": \"null\"\n}",
+  "raw_response_field": "response",
+  "model_meta": {
+    "model": "qwen3-vl:4b",
+    "done_reason": "stop",
+    "total_duration": 696839100,
+    "load_duration": 10996100,
+    "prompt_eval_count": 1332,
+    "prompt_eval_duration": 83665000,
+    "eval_count": 41,
+    "eval_duration": 557959000
+  },
+  "warnings": [],
+  "prompt_text_sha256_prefix": "f82fba4c3f791ab8"
+}

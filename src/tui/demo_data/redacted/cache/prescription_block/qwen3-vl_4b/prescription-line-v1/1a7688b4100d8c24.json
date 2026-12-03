@@ -1,0 +1,33 @@
+{
+  "cache_schema_version": 1,
+  "key": {
+    "image_hash": "1a7688b4100d8c24997b9e8a55dc8dd45b59f026a4488af9bd249c0f68520cbb",
+    "hash_algorithm": "sha256",
+    "region": "prescription_block",
+    "model": "qwen3-vl:4b",
+    "prompt_version": "prescription-line-v1"
+  },
+  "page_id": "1e25430735aa_p0",
+  "region_key": "prescription_line",
+  "prompt_name": "prescription_line_v1",
+  "line_index": 2,
+  "crop_path": "segments/1e25430735aa_p0/prescription_block_line_2.png",
+  "crop_shape_hw": [
+    191,
+    1561
+  ],
+  "raw_response": "{\n  \"form\": \"Rex-D\",\n  \"product\": \"Rex-D\",\n  \"dose\": \"2.5ml\",\n  \"frequency\": \"x 3D\"\n}",
+  "raw_response_field": "response",
+  "model_meta": {
+    "model": "qwen3-vl:4b",
+    "done_reason": "stop",
+    "total_duration": 1494014000,
+    "load_duration": 7139100,
+    "prompt_eval_count": 1459,
+    "prompt_eval_duration": 788847000,
+    "eval_count": 42,
+    "eval_duration": 570472000
+  },
+  "warnings": [],
+  "prompt_text_sha256_prefix": "53d905e8d20db7b4"
+}

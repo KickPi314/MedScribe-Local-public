@@ -1,0 +1,33 @@
+{
+  "cache_schema_version": 1,
+  "key": {
+    "image_hash": "e9e62bb2835b8e699923d9bb1c4aa17df7fcd78d5bd04a4a37e92fe47e0953c4",
+    "hash_algorithm": "sha256",
+    "region": "complaints_block",
+    "model": "qwen3-vl:4b",
+    "prompt_version": "complaints-v2r2"
+  },
+  "page_id": "cdb8496ddcdb_p0",
+  "region_key": "complaints",
+  "prompt_name": "complaints_v2",
+  "line_index": null,
+  "crop_path": "segments/cdb8496ddcdb_p0/complaints_block.png",
+  "crop_shape_hw": [
+    531,
+    1211
+  ],
+  "raw_response": "{\n  \"complaints\": [\n    {\n      \"text\": \"group reso\",\n      \"duration\": null,\n      \"duration_unit\": null\n    },\n    {\n      \"text\": \"of viral gastro\",\n      \"duration\": null,\n      \"duration_unit\": null\n    },\n    {\n      \"text\": \"2 mild Hepatitis\",\n      \"duration\": null,\n      \"duration_unit\": null\n    },\n    {\n      \"text\": \"At present Clinical Improv\",\n      \"duration\": null,\n      \"duration_unit\": null\n    },\n    {\n      \"text\": \"Gastro\",\n      \"duration\": null,\n      \"duration_unit\": null\n    },\n    {\n      \"text\": \"nig\",\n      \"duration\": null,\n      \"duration_unit\": null\n    }\n  ]\n}",
+  "raw_response_field": "response",
+  "model_meta": {
+    "model": "qwen3-vl:4b",
+    "done_reason": "stop",
+    "total_duration": 2479242700,
+    "load_duration": 7788000,
+    "prompt_eval_count": 1443,
+    "prompt_eval_duration": 97212000,
+    "eval_count": 169,
+    "eval_duration": 2336855000
+  },
+  "warnings": [],
+  "prompt_text_sha256_prefix": "4f064215e77830ec"
+}

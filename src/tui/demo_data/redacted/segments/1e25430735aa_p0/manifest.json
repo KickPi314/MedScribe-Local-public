@@ -1,0 +1,372 @@
+{
+  "schema_version": 1,
+  "phase": 2,
+  "stage": "region_segmentation",
+  "page_id": "1e25430735aa_p0",
+  "source_page_index": 0,
+  "source_shape_hw": [
+    2332,
+    1688
+  ],
+  "crop_source_stage": "binarize",
+  "frame": {
+    "ok": true,
+    "source": "two_anchor",
+    "reason": null,
+    "origin_x": 111.0,
+    "origin_y": 205.0,
+    "span_px": 935.0,
+    "scale": 0.85,
+    "anchor_y_residual_px": -21.2,
+    "anchors_used": [
+      "logo",
+      "registration_block"
+    ]
+  },
+  "frame_check": [
+    {
+      "name": "vitals_labels",
+      "found": true,
+      "reason": null,
+      "score": 0.3612,
+      "peak_ratio": 1.866,
+      "measured_x": 1271,
+      "measured_y": 390,
+      "predicted_x": 1263.6,
+      "predicted_y": 408.1,
+      "residual_x_px": 7.4,
+      "residual_y_px": -18.1,
+      "residual_px": 19.6,
+      "residual_units": 0.021,
+      "tolerance_units": 0.03,
+      "within_tolerance": true
+    },
+    {
+      "name": "footer_block",
+      "found": true,
+      "reason": null,
+      "score": 0.6572,
+      "peak_ratio": 4.847,
+      "measured_x": 311,
+      "measured_y": 2079,
+      "predicted_x": 272.5,
+      "predicted_y": 2091.1,
+      "residual_x_px": 38.5,
+      "residual_y_px": -12.1,
+      "residual_px": 40.4,
+      "residual_units": 0.0432,
+      "tolerance_units": 0.16,
+      "within_tolerance": true
+    }
+  ],
+  "regions": [
+    {
+      "name": "header_strip",
+      "enabled": true,
+      "box_units": [
+        -0.03,
+        1.2,
+        0.13,
+        0.27
+      ],
+      "box_px": [
+        83,
+        1233,
+        327,
+        457
+      ],
+      "shape_hw": [
+        130,
+        1150
+      ],
+      "geometry_ok": true,
+      "clamped": true,
+      "notes": [
+        "box ran off the page and lost 0.7% of its requested area to the page edge"
+      ],
+      "dump": "header_strip.png"
+    },
+    {
+      "name": "date_row",
+      "enabled": true,
+      "box_units": [
+        1.19,
+        1.64,
+        0.148,
+        0.272
+      ],
+      "box_px": [
+        1224,
+        1644,
+        343,
+        459
+      ],
+      "shape_hw": [
+        116,
+        420
+      ],
+      "geometry_ok": true,
+      "clamped": true,
+      "notes": [
+        "box ran off the page and lost 0.1% of its requested area to the page edge"
+      ],
+      "dump": "date_row.png"
+    },
+    {
+      "name": "vitals_column",
+      "enabled": true,
+      "box_units": [
+        1.19,
+        1.64,
+        0.267,
+        0.8
+      ],
+      "box_px": [
+        1224,
+        1644,
+        455,
+        953
+      ],
+      "shape_hw": [
+        498,
+        420
+      ],
+      "geometry_ok": true,
+      "clamped": true,
+      "notes": [
+        "box ran off the page and lost 0.2% of its requested area to the page edge"
+      ],
+      "dump": "vitals_column.png"
+    },
+    {
+      "name": "complaints_block",
+      "enabled": true,
+      "box_units": [
+        -0.03,
+        1.18,
+        0.21,
+        0.74
+      ],
+      "box_px": [
+        83,
+        1214,
+        401,
+        897
+      ],
+      "shape_hw": [
+        496,
+        1131
+      ],
+      "geometry_ok": true,
+      "clamped": false,
+      "notes": [],
+      "dump": "complaints_block.png"
+    },
+    {
+      "name": "diagnosis_line",
+      "enabled": true,
+      "box_units": [
+        -0.03,
+        1.18,
+        0.3,
+        1.18
+      ],
+      "box_px": [
+        83,
+        1214,
+        486,
+        1308
+      ],
+      "shape_hw": [
+        822,
+        1131
+      ],
+      "geometry_ok": true,
+      "clamped": true,
+      "notes": [
+        "box ran off the page and lost 0.1% of its requested area to the page edge"
+      ],
+      "dump": "diagnosis_line.png"
+    },
+    {
+      "name": "investigations_margin",
+      "enabled": true,
+      "box_units": [
+        1.13,
+        1.64,
+        0.55,
+        1.1
+      ],
+      "box_px": [
+        1168,
+        1644,
+        719,
+        1234
+      ],
+      "shape_hw": [
+        515,
+        476
+      ],
+      "geometry_ok": true,
+      "clamped": false,
+      "notes": [],
+      "dump": "investigations_margin.png"
+    },
+    {
+      "name": "prescription_block",
+      "enabled": true,
+      "box_units": [
+        -0.03,
+        1.64,
+        0.58,
+        1.9923
+      ],
+      "box_px": [
+        83,
+        1644,
+        747,
+        2068
+      ],
+      "shape_hw": [
+        1321,
+        1561
+      ],
+      "geometry_ok": true,
+      "clamped": false,
+      "notes": [
+        "bottom pulled up to the measured 'footer_block' position (1.992 anchor units) instead of the configured 2.12"
+      ],
+      "dump": "prescription_block.png"
+    }
+  ],
+  "prescription_lines": {
+    "info": {
+      "row_ink_threshold": 0.01,
+      "min_gap_px": 11,
+      "min_line_height_px": 28,
+      "pad_px": 4,
+      "block_height_px": 1321,
+      "profile_x_units": [
+        0.4,
+        1.1
+      ],
+      "profile_cols": [
+        402,
+        1057
+      ],
+      "split_ok": true,
+      "gutters_found": 7,
+      "bands_before_filter": 7,
+      "lines": 7
+    },
+    "bands": [
+      {
+        "index": 0,
+        "y0": 0,
+        "y1": 114,
+        "ink_mean": 0.03739,
+        "height_px": 114
+      },
+      {
+        "index": 1,
+        "y0": 198,
+        "y1": 244,
+        "ink_mean": 0.03813,
+        "height_px": 46
+      },
+      {
+        "index": 2,
+        "y0": 272,
+        "y1": 463,
+        "ink_mean": 0.0542,
+        "height_px": 191
+      },
+      {
+        "index": 3,
+        "y0": 493,
+        "y1": 641,
+        "ink_mean": 0.07013,
+        "height_px": 148
+      },
+      {
+        "index": 4,
+        "y0": 667,
+        "y1": 800,
+        "ink_mean": 0.06186,
+        "height_px": 133
+      },
+      {
+        "index": 5,
+        "y0": 820,
+        "y1": 1008,
+        "ink_mean": 0.06648,
+        "height_px": 188
+      },
+      {
+        "index": 6,
+        "y0": 1077,
+        "y1": 1229,
+        "ink_mean": 0.06727,
+        "height_px": 152
+      }
+    ],
+    "dumps": [
+      "prescription_block_line_0.png",
+      "prescription_block_line_1.png",
+      "prescription_block_line_2.png",
+      "prescription_block_line_3.png",
+      "prescription_block_line_4.png",
+      "prescription_block_line_5.png",
+      "prescription_block_line_6.png"
+    ]
+  },
+  "warnings": [],
+  "redaction": {
+    "note": "crops re-cut from the redacted page with the original geometry",
+    "boxes_label_x0_y0_x1_y1_px": [
+      [
+        "letterhead_top",
+        0,
+        0,
+        1688,
+        322
+      ],
+      [
+        "patient_id_name_row",
+        0,
+        322,
+        1200,
+        412
+      ],
+      [
+        "registration_no_and_date",
+        1200,
+        322,
+        1688,
+        442
+      ],
+      [
+        "letterhead_right_decoration",
+        1530,
+        442,
+        1688,
+        472
+      ],
+      [
+        "patient_name_note_in_body",
+        230,
+        880,
+        640,
+        1012
+      ],
+      [
+        "footer_contact_block",
+        0,
+        2030,
+        1688,
+        2332
+      ]
+    ],
+    "fill": "solid black (0)"
+  }
+}

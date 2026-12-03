@@ -1,0 +1,34 @@
+{
+  "cache_schema_version": 1,
+  "key": {
+    "image_hash": "e3a8f18a3999f67fc9626c6fd31ac4199446109ebbafcc5c1e8ff75cd3252cf5",
+    "hash_algorithm": "sha256",
+    "region": "diagnosis_line",
+    "model": "qwen3-vl:4b",
+    "prompt_version": "diagnosis-v2"
+  },
+  "page_id": "1e25430735aa_p0",
+  "region_key": "diagnosis",
+  "prompt_name": "diagnosis_v2",
+  "line_index": null,
+  "crop_path": "segments/1e25430735aa_p0/diagnosis_line.png",
+  "crop_shape_hw": [
+    822,
+    1131
+  ],
+  "raw_response": "{\n  \"clinical_notes\": \"[redacted]\",\n  \"diagnosis\": \"Acute illness\"\n}",
+  "raw_response_field": "response",
+  "model_meta": {
+    "model": "qwen3-vl:4b",
+    "done_reason": "stop",
+    "total_duration": 451937400,
+    "load_duration": 15283600,
+    "prompt_eval_count": 1315,
+    "prompt_eval_duration": 68425000,
+    "eval_count": 24,
+    "eval_duration": 323768000
+  },
+  "warnings": [],
+  "prompt_text_sha256_prefix": "2ac860a658f01f40",
+  "deidentified_edit": "replaced a reading of a redacted name note with '[redacted]'"
+}

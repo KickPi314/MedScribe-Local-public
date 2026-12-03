@@ -1,0 +1,33 @@
+{
+  "cache_schema_version": 1,
+  "key": {
+    "image_hash": "1a7688b4100d8c24997b9e8a55dc8dd45b59f026a4488af9bd249c0f68520cbb",
+    "hash_algorithm": "sha256",
+    "region": "prescription_block",
+    "model": "qwen3-vl:4b",
+    "prompt_version": "prescription-line-v2"
+  },
+  "page_id": "1e25430735aa_p0",
+  "region_key": "prescription_line",
+  "prompt_name": "prescription_line_v2",
+  "line_index": 2,
+  "crop_path": "segments/1e25430735aa_p0/prescription_block_line_2.png",
+  "crop_shape_hw": [
+    191,
+    1561
+  ],
+  "raw_response": "{\n  \"product\": \"Rex-D\",\n  \"dose\": \"2 mg\",\n  \"frequency\": \"t.i.d\",\n  \"form\": \"null\"\n}",
+  "raw_response_field": "response",
+  "model_meta": {
+    "model": "qwen3-vl:4b",
+    "done_reason": "stop",
+    "total_duration": 649485600,
+    "load_duration": 8440800,
+    "prompt_eval_count": 1406,
+    "prompt_eval_duration": 86630000,
+    "eval_count": 37,
+    "eval_duration": 513331000
+  },
+  "warnings": [],
+  "prompt_text_sha256_prefix": "f82fba4c3f791ab8"
+}

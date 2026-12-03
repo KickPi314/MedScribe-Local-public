@@ -145,11 +145,25 @@ def status_label(status: str) -> str:
     return status.upper().replace("_", "-")
 
 
+#: How a demo slip's blacked-out field is marked: its cached replies (null in
+#: both passes, see src/tui/demo.py) carry a note starting with this.
+DEMO_WITHHELD_PREFIX = "withheld for the demo:"
+
+
+def demo_withheld(pv: PassView) -> bool:
+    """True when this pass is a demo placeholder for a blacked-out field."""
+    res = pv.result
+    return res is not None and any(str(w).startswith(DEMO_WITHHELD_PREFIX)
+                                   for w in res.warnings)
+
+
 def status_cell(read: FieldRead | None, pv: PassView) -> Cell:
     if read is None:
         return Cell(classify_error(pv.error) or "no read", ROLE_WITHHELD)
     if read.ok:
         return Cell("ok", ROLE_DIM)
+    if read.status == ABSENT and demo_withheld(pv):
+        return Cell("not read", ROLE_WITHHELD)
     if read.status == ABSENT:
         return Cell("absent", ROLE_DIM)
     return Cell(status_label(read.status), ROLE_WITHHELD)
@@ -501,6 +515,10 @@ def field_detail(crop: CropView, name: str, cfg: Config, show_raw: bool) -> list
             else:
                 lines.append([("   value  ", ROLE_DIM), (format_value(read.value, ftype), PLAIN),
                               ("   ", PLAIN), (sc.text, sc.role)])
+        elif read.status == ABSENT and demo_withheld(pv):
+            lines.append([("   value  ", ROLE_DIM), ("(not read)", ROLE_WITHHELD),
+                          ("   withheld: blacked out on this slip; no model reading "
+                           "is shown", ROLE_DIM)])
         elif read.status == ABSENT:
             lines.append([("   value  ", ROLE_DIM), ("[]" if isinstance(read.value, list) else ".",
                                                      ROLE_DIM),

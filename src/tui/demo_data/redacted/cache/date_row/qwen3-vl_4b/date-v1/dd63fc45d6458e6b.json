@@ -1,0 +1,36 @@
+{
+  "cache_schema_version": 1,
+  "key": {
+    "image_hash": "dd63fc45d6458e6bd7f45b32a3e730dd89bfbe909e1c3feb478e69ab33e81017",
+    "hash_algorithm": "sha256",
+    "region": "date_row",
+    "model": "qwen3-vl:4b",
+    "prompt_version": "date-v1"
+  },
+  "page_id": "cdb8496ddcdb_p0",
+  "region_key": "date",
+  "prompt_name": "date_v1",
+  "line_index": null,
+  "crop_path": "segments/cdb8496ddcdb_p0/date_row.png",
+  "crop_shape_hw": [
+    124,
+    451
+  ],
+  "raw_response": "{\n  \"date\": null\n}",
+  "raw_response_field": "response",
+  "model_meta": {
+    "model": "qwen3-vl:4b",
+    "done_reason": "stop",
+    "total_duration": 1243616500,
+    "load_duration": 7149700,
+    "prompt_eval_count": 1352,
+    "prompt_eval_duration": 752635000,
+    "eval_count": 18,
+    "eval_duration": 239925000
+  },
+  "warnings": [
+    "withheld for the demo: this field is blacked out on the redacted slip, so both passes are stored as reading nothing (null). This is a placeholder, not a model reply."
+  ],
+  "prompt_text_sha256_prefix": "c66035a141aadfc0",
+  "withheld_placeholder": true
+}

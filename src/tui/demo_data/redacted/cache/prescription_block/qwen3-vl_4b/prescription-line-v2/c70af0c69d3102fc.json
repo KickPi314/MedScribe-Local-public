@@ -1,0 +1,33 @@
+{
+  "cache_schema_version": 1,
+  "key": {
+    "image_hash": "c70af0c69d3102fcd3420d759b73277f8940d6b1c525083b8bb6be77cfb35462",
+    "hash_algorithm": "sha256",
+    "region": "prescription_block",
+    "model": "qwen3-vl:4b",
+    "prompt_version": "prescription-line-v2"
+  },
+  "page_id": "cdb8496ddcdb_p0",
+  "region_key": "prescription_line",
+  "prompt_name": "prescription_line_v2",
+  "line_index": 3,
+  "crop_path": "segments/cdb8496ddcdb_p0/prescription_block_line_3.png",
+  "crop_shape_hw": [
+    179,
+    1672
+  ],
+  "raw_response": "{\n  \"product\": \"pauhuvri\",\n  \"dose\": \"1\",\n  \"frequency\": \"c.i\",\n  \"form\": \"null\"\n}",
+  "raw_response_field": "response",
+  "model_meta": {
+    "model": "qwen3-vl:4b",
+    "done_reason": "stop",
+    "total_duration": 641386800,
+    "load_duration": 9733600,
+    "prompt_eval_count": 1380,
+    "prompt_eval_duration": 83070000,
+    "eval_count": 37,
+    "eval_duration": 504534000
+  },
+  "warnings": [],
+  "prompt_text_sha256_prefix": "f82fba4c3f791ab8"
+}

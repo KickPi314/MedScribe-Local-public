@@ -1,0 +1,33 @@
+{
+  "cache_schema_version": 1,
+  "key": {
+    "image_hash": "2f166017453e82045ea2f2b28edeb392d66f49030e06cc3edb0493bd8402dc1a",
+    "hash_algorithm": "sha256",
+    "region": "complaints_block",
+    "model": "qwen3-vl:4b",
+    "prompt_version": "complaints-v2r2"
+  },
+  "page_id": "1e25430735aa_p0",
+  "region_key": "complaints",
+  "prompt_name": "complaints_v2",
+  "line_index": null,
+  "crop_path": "segments/1e25430735aa_p0/complaints_block.png",
+  "crop_shape_hw": [
+    496,
+    1131
+  ],
+  "raw_response": "{\n  \"complaints\": [\n    {\n      \"text\": \"Painy Nose\",\n      \"duration\": null,\n      \"duration_unit\": null\n    },\n    {\n      \"text\": \"Cough\",\n      \"duration\": null,\n      \"duration_unit\": null\n    },\n    {\n      \"text\": \"Fever\",\n      \"duration\": null,\n      \"duration_unit\": null\n    },\n    {\n      \"text\": \"Pharyngitis\",\n      \"duration\": null,\n      \"duration_unit\": null\n    }\n  ]\n}",
+  "raw_response_field": "response",
+  "model_meta": {
+    "model": "qwen3-vl:4b",
+    "done_reason": "stop",
+    "total_duration": 1744848300,
+    "load_duration": 7095900,
+    "prompt_eval_count": 1443,
+    "prompt_eval_duration": 98333000,
+    "eval_count": 116,
+    "eval_duration": 1602628000
+  },
+  "warnings": [],
+  "prompt_text_sha256_prefix": "4f064215e77830ec"
+}

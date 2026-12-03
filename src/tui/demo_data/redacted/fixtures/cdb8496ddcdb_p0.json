@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "page_id": "cdb8496ddcdb_p0",
+  "source_path": "scans/cdb8496ddcdb.png",
+  "page_index": 0,
+  "ground_truth_status": "complete",
+  "fields": {
+    "patient_id": "RED-0001",
+    "patient_name": "Redacted Patient A",
+    "date": "2000-01-01",
+    "vitals": {
+      "wt_kg": 18.13,
+      "temp_f": 97.1,
+      "spo2_pct": 100,
+      "hr": 117,
+      "mac_cm": 15.5,
+      "abd_cm": 50
+    },
+    "complaints": [],
+    "diagnosis": "VIRAL GASTRITIS",
+    "clinical_notes": "AT PRESENT CLINICALY IMPROVED",
+    "investigations": [
+      "CBC",
+      "SGPT",
+      "URINE RUTINE MICRO",
+      "USG ABDOMIN"
+    ],
+    "prescriptions": [
+      {
+        "form": "Sy.",
+        "product": "ANSET",
+        "dose": "5ML",
+        "frequency": "BD",
+        "gujarati_marginalia_crop": null
+      },
+      {
+        "form": "Sy.",
+        "product": "RANTAC",
+        "dose": "2.5ML",
+        "frequency": "BD",
+        "gujarati_marginalia_crop": null
+      },
+      {
+        "form": "Sy.",
+        "product": "MOXICEF 100",
+        "dose": "5ML",
+        "frequency": "BD",
+        "gujarati_marginalia_crop": null
+      },
+      {
+        "form": "Sy.",
+        "product": "P-250",
+        "dose": "5ML",
+        "frequency": "SOS 6 HOURLY",
+        "gujarati_marginalia_crop": null
+      },
+      {
+        "form": null,
+        "product": "MULMINA TETRAPACK",
+        "dose": null,
+        "frequency": null,
+        "gujarati_marginalia_crop": null
+      }
+    ]
+  },
+  "notes": "PLACEHOLDER header values: patient_id, patient_name and date are synthetic placeholders, not readings; the header strip and date row are redacted with solid boxes on this page, and the cached header/date replies are withheld (both passes read null), so the demo never shows these fields as read. Clinical fields (vitals, complaints, diagnosis, clinical_notes, investigations, prescriptions) are the real ground truth for this slip, transcribed by the treating doctor."
+}

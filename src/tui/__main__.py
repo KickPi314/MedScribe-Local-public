@@ -3,7 +3,8 @@
     python -m src.tui                      # pages from samples/
     python -m src.tui path/to/scans        # or any file(s)/directories
     python -m src.tui --theme dark
-    python -m src.tui --demo               # synthetic pages; no scans or Ollama needed
+    python -m src.tui --demo               # demo pages; no scans or Ollama needed
+    python -m src.tui --images halfcell    # slip images as half-blocks (or: off)
 
 Keys are listed in the footer of every screen. The UI replays the extraction
 cache and never refreshes it; see src/tui/__init__.py for the network posture.
@@ -56,16 +57,23 @@ def build_parser() -> argparse.ArgumentParser:
                    help="where the TUI writes its eval metrics JSON and the cache-only "
                    "eval config (keep it under data/out/: the metrics hold ground truth)")
     p.add_argument("--theme", choices=["light", "dark"], default="light")
+    p.add_argument("--images", choices=["auto", "halfcell", "off"], default="auto",
+                   help="how the page screen draws slip images: auto asks the terminal "
+                   "once at start-up and uses Sixel or the Kitty graphics protocol if "
+                   "it has one, else a one-line note (o still opens the file); halfcell "
+                   "never asks and draws coarse coloured half-blocks; off shows the "
+                   "file path only (default: auto)")
     p.add_argument("--demo", action="store_true",
-                   help="show the UI on a synthetic workspace (made-up pages, crops, "
-                   "cached replies and fixtures) built in a new temporary directory and "
-                   "removed on exit; needs no scans, templates or Ollama, and writes "
+                   help="show the UI on a demo workspace (two real slips with their "
+                   "identifiers blacked out, shared with consent, then made-up pages, "
+                   "crops, cached replies and fixtures) built in a new temporary "
+                   "directory and removed on exit; needs no scans, templates or Ollama, and writes "
                    "nothing in the repo. Segmentation and inference are off. Takes no "
                    "inputs and ignores the path options above")
     return p
 
 
-def run_demo(theme: str) -> int:
+def run_demo(theme: str, images: str = "auto") -> int:
     """``--demo``: build the synthetic workspace in a fresh temp dir, run the
     UI on it, and remove the directory when the UI exits."""
     from .demo import build_demo
@@ -84,7 +92,10 @@ def run_demo(theme: str) -> int:
                   f"  .venv/Scripts/python.exe -m pip install -r requirements.txt",
                   file=sys.stderr)
             return 2
-        MedScribeTUI(ws, theme=theme, demo=True).run()
+        from .images import init_images
+
+        # Asks the terminal what it can draw; must run before Textual starts.
+        MedScribeTUI(ws, theme=theme, demo=True, images=init_images(images)).run()
     return 0
 
 
@@ -93,9 +104,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.demo:
         if args.inputs or args.set_extract:
-            parser.error("--demo builds its own synthetic workspace; it takes no "
+            parser.error("--demo builds its own demo workspace; it takes no "
                          "inputs and no --set-extract")
-        return run_demo(args.theme)
+        return run_demo(args.theme, args.images)
     try:
         ws = Workspace(
             inputs=[Path(i) for i in args.inputs] or [DEFAULT_INPUT_DIR],
@@ -117,7 +128,10 @@ def main(argv: list[str] | None = None) -> int:
               f"  .venv/Scripts/python.exe -m pip install -r requirements.txt",
               file=sys.stderr)
         return 2
-    MedScribeTUI(ws, theme=args.theme).run()
+    from .images import init_images
+
+    # Asks the terminal what it can draw; must run before Textual starts.
+    MedScribeTUI(ws, theme=args.theme, images=init_images(args.images)).run()
     return 0
 
 
